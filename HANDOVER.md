@@ -4,7 +4,7 @@
 **Project**: YouTube Channel Analysis Tool
 **Location**: `/Users/shaileshsingh/AI powered youtube analysis`
 **Port**: 3010 (http://localhost:3010)
-**Current Sprint**: Sprint 3 - YouTube Analytics & OAuth
+**Current Sprint**: Sprint 4 - Channel-Level Analysis (Sprint 3 Complete)
 
 ---
 
@@ -33,11 +33,11 @@ The original app (`youtube-deep-analyzer`) had critical issues:
 
 ---
 
-## 2. CURRENT STATE (Sprint 3 In Progress)
+## 2. CURRENT STATE (Sprint 3 Complete - Ready for Sprint 4)
 
 ### Git History
 ```
-[pending commit] Sprint 3: YouTube Analytics & OAuth implementation
+c6f72f4 feat: Sprint 3 - YouTube Analytics & OAuth Integration
 ea63180 feat: Sprint 2 complete - Agent Pipeline & UI Integration
 c51605b feat: Sprint 1 complete - Foundation & Agent Architecture
 ```
@@ -346,16 +346,26 @@ Analysis includes retention/traffic agents
 
 ## 8. KEY FILES TO READ
 
-Before starting Sprint 3, read these files:
+Before starting Sprint 4 (Channel-Level Analysis), read these files:
 
 | File | Why |
 |------|-----|
-| `src/lib/agents/orchestrator.ts` | Add retention/traffic agents here |
-| `src/lib/agents/config.ts` | Retention/traffic model mappings already defined |
-| `src/lib/agents/types.ts` | RetentionAnalysisInput/Result, TrafficAnalysisInput/Result types |
-| `src/app/api/analyze/route.ts` | See how orchestrator is called, add analytics flag handling |
-| `src/lib/firebase.ts` | Will store OAuth tokens here |
-| `src/app/page.tsx` | Add "Connect Analytics" button here |
+| `src/lib/agents/orchestrator.ts` | Current parallel agent system - may need channel-level aggregation |
+| `src/app/api/scrape/route.ts` | YouTube Data API - add channel endpoint pattern |
+| `src/app/api/analyze/route.ts` | Entry point - add channel analysis mode |
+| `src/app/page.tsx` | UI - add channel URL input option |
+| `src/lib/types.ts` | Add ChannelAnalysisResult types |
+
+### Files Added in Sprint 3 (Reference)
+| File | Purpose |
+|------|---------|
+| `src/app/api/auth/youtube/route.ts` | OAuth initiation |
+| `src/app/api/auth/youtube/callback/route.ts` | OAuth callback + token storage |
+| `src/app/api/auth/youtube/status/route.ts` | Check if connected |
+| `src/app/api/auth/youtube/disconnect/route.ts` | Remove tokens |
+| `src/app/api/analytics/retention/[videoId]/route.ts` | Fetch retention curve |
+| `src/app/api/analytics/traffic/[videoId]/route.ts` | Fetch traffic sources |
+| `src/lib/firebase.ts` | Updated with token management functions |
 
 ---
 
@@ -444,31 +454,44 @@ git add . && git commit -m "message"  # Pre-commit hook will scan for keys
 4. **.env.local**: Already has real keys (never commit)
 5. **Pre-commit hook**: Installed at `.git/hooks/pre-commit`
 6. **Type mappings**: Agent types differ from legacy types (see mapHookNew in route.ts)
-7. **Analytics agents**: Config exists but not wired up yet (TODO in orchestrator.ts line 546)
+7. **Firebase permissions**: youtube_tokens collection needs Firestore rules if deploying
+8. **No git remote**: Local repo only - no remote configured yet
 
 ---
 
-## 13. SPRINT 3 NEXT SESSION CHECKLIST
+## 13. SPRINT 4 NEXT SESSION CHECKLIST
 
-When starting Sprint 3:
+When starting Sprint 4 (Channel-Level Analysis):
 
 1. **Read this HANDOVER.md completely**
 2. **Verify environment**:
    ```bash
    cd "/Users/shaileshsingh/AI powered youtube analysis"
    npm run build  # Should pass
-   git log --oneline -3  # Should show Sprint 1 & 2 commits
+   git log --oneline -5  # Should show Sprint 1, 2, 3 commits
    ```
-3. **Set up Google OAuth credentials**:
-   - Go to Google Cloud Console
-   - Enable YouTube Data API v3 and YouTube Analytics API
-   - Create OAuth 2.0 credentials (web application)
-   - Add `http://localhost:3010/api/auth/youtube/callback` as authorized redirect URI
-   - Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET to `.env.local`
-4. **Start with OAuth routes**:
-   - Create `/api/auth/youtube/route.ts`
-   - Create `/api/auth/youtube/callback/route.ts`
-5. **Test OAuth flow** before implementing analytics agents
+3. **Understand current architecture**:
+   - Single video analysis flow works
+   - 8 agents available (6 base + 2 analytics when OAuth connected)
+   - OAuth flow ready but untested (needs real Google credentials)
+
+4. **Sprint 4 Tasks**:
+   - Add channel URL input alongside video URL
+   - Create `/api/channel/route.ts` - fetch channel videos
+   - Create `/api/channel/[channelId]/videos/route.ts` - list recent videos
+   - Add `ChannelAnalysisResult` type
+   - Aggregate metrics across multiple videos (e.g., 50 most recent)
+   - Create ChannelResults component for visualization
+
+5. **Key API endpoints needed**:
+   - YouTube Data API: `channels.list` (get channel ID from URL)
+   - YouTube Data API: `search.list` (list videos by channel)
+   - Batch analysis: Run orchestrator on multiple videos
+
+6. **Architecture consideration**:
+   - Option A: Analyze each video individually, then aggregate
+   - Option B: Create channel-specific agents that work on aggregated data
+   - Recommend Option A for reusability
 
 ---
 
@@ -479,36 +502,70 @@ When starting Sprint 3:
 - **Source Repo**: https://github.com/drshailesh88/youtube-deep-analyzer
 - **PRD**: `.taskmaster/docs/prd.txt`
 
-### Useful Links for Sprint 3
+### Useful Links
 - [YouTube Analytics API Docs](https://developers.google.com/youtube/analytics)
+- [YouTube Data API - Channels](https://developers.google.com/youtube/v3/docs/channels)
+- [YouTube Data API - Search](https://developers.google.com/youtube/v3/docs/search/list)
 - [Google OAuth 2.0 for Web](https://developers.google.com/identity/protocols/oauth2/web-server)
-- [googleapis npm package](https://www.npmjs.com/package/googleapis)
 
 ---
 
 ## 15. AGENT PIPELINE REFERENCE
 
-### Current Agents (Sprint 2)
+### All Agents (Sprint 1-3 Complete)
+
+| Agent | Model | Input | Output | Status |
+|-------|-------|-------|--------|--------|
+| hook | Gemini Flash | First 2min transcript | HookAnalysisResult | ✅ |
+| pacing | Gemini Flash | Transcript sections | PacingAnalysisResult | ✅ |
+| structure | Gemini Flash | Full transcript | StructureAnalysisResult | ✅ |
+| sentiment | Grok 4.1 | Top 100 comments | SentimentAnalysisResult | ✅ |
+| painPoints | GLM 4.5 | Top 150 comments | PainPointsResult | ✅ |
+| questions | GPT-OSS | Top 120 comments | QuestionsAnalysisResult | ✅ |
+| retention | Grok 4.1 | Retention data (OAuth) | RetentionAnalysisResult | ✅ |
+| traffic | GLM 4.5 | Traffic sources (OAuth) | TrafficAnalysisResult | ✅ |
+| synthesizer | User-selected | All agent outputs | SynthesizerResult | ✅ |
+
+### Sprint 4: Channel-Level Agents (Planned)
 
 | Agent | Model | Input | Output |
 |-------|-------|-------|--------|
-| hook | Gemini Flash | First 2min transcript | HookAnalysisResult |
-| pacing | Gemini Flash | Transcript sections | PacingAnalysisResult |
-| structure | Gemini Flash | Full transcript | StructureAnalysisResult |
-| sentiment | Grok 4.1 | Top 100 comments | SentimentAnalysisResult |
-| painPoints | GLM 4.5 | Top 150 comments | PainPointsResult |
-| questions | GPT-OSS | Top 120 comments | QuestionsAnalysisResult |
-| synthesizer | User-selected | All agent outputs | SynthesizerResult |
+| channelTrends | TBD | Aggregated video metrics | ChannelTrendsResult |
+| contentStrategy | TBD | All video analyses | ContentStrategyResult |
+| competitorCompare | TBD | Multiple channel data | CompetitorAnalysisResult |
 
-### Sprint 3 Agents (To Implement)
+---
 
-| Agent | Model | Input | Output |
-|-------|-------|-------|--------|
-| retention | Grok 4.1 | Retention data from Analytics API | RetentionAnalysisResult |
-| traffic | GLM 4.5 | Traffic sources from Analytics API | TrafficAnalysisResult |
+## 16. QUICK REFERENCE
+
+### Start Dev Server
+```bash
+cd "/Users/shaileshsingh/AI powered youtube analysis"
+npm run dev
+# http://localhost:3010
+```
+
+### Run Build
+```bash
+npm run build
+```
+
+### Check Status
+```bash
+git log --oneline -5
+git status
+```
+
+### Key Directories
+```
+src/app/api/          # API routes
+src/lib/agents/       # Agent system
+src/components/       # React components
+src/lib/firebase.ts   # Firebase + OAuth token management
+```
 
 ---
 
 **END OF HANDOVER DOCUMENT**
 
-*Last commit: ea63180 - Sprint 2 complete*
+*Last commit: c6f72f4 - Sprint 3 complete*
