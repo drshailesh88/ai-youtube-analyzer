@@ -18,6 +18,8 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [currentAnalysisId, setCurrentAnalysisId] = useState<string | null>(null);
+  const [hasTranscript, setHasTranscript] = useState(false);
+  const [hasComments, setHasComments] = useState(false);
 
   // Auto-save analysis to Firebase
   const saveToHistory = useCallback(async (
@@ -57,6 +59,7 @@ export default function Home() {
     const videoId = extractVideoId(url);
     if (!videoId) { setError('Please enter a valid YouTube URL'); return; }
     setError(null); setAnalysis(null); setScrapedData(null); setCurrentAnalysisId(null);
+    setHasTranscript(false); setHasComments(false);
 
     try {
       setProgress({ step: 'fetching-comments', message: 'Fetching video data and comments...', progress: 10 });
@@ -67,6 +70,7 @@ export default function Home() {
       const scrapeData = await scrapeResponse.json();
       if (!scrapeData.success) throw new Error(scrapeData.error || 'Failed to fetch comments');
       let data: ScrapedData = scrapeData.data;
+      setHasComments(data.comments.length > 0);
       setProgress({ step: 'fetching-comments', message: `Fetched ${data.comments.length} comments`, progress: 35 });
 
       setProgress({ step: 'fetching-transcript', message: 'Fetching video transcript...', progress: 45 });
@@ -78,8 +82,10 @@ export default function Home() {
         const transcriptData = await transcriptResponse.json();
         if (transcriptData.success && transcriptData.transcript) {
           data = { ...data, transcript: transcriptData.transcript };
+          setHasTranscript(true);
           setProgress({ step: 'fetching-transcript', message: `Transcript loaded: ${transcriptData.transcript.segments.length} segments`, progress: 55 });
         } else {
+          setHasTranscript(false);
           setProgress({ step: 'fetching-transcript', message: 'Transcript not available - proceeding with comments only', progress: 55 });
         }
       } catch {
@@ -273,7 +279,7 @@ export default function Home() {
           </div>
         )}
 
-        {isLoading && <LoadingState progress={progress} />}
+        {isLoading && <LoadingState progress={progress} hasTranscript={hasTranscript} hasComments={hasComments} />}
         {analysis && scrapedData && (
           <ResultsDisplay analysis={analysis} videoData={{
             videoTitle: scrapedData.videoTitle, channelName: scrapedData.channelName,

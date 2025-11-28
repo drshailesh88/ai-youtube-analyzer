@@ -1,358 +1,366 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { buildDeepAnalysisPrompt } from '@/lib/prompts';
-import { ScrapedData, AIModel } from '@/lib/types';
+import {
+  ScrapedData,
+  AIModel,
+  DeepAnalysisResult,
+  SentimentAnalysis,
+  PainPoint,
+  KnowledgeGap,
+  DemandSignal,
+  ContentResonance,
+  TopRecommendation,
+  HookAnalysis,
+  ScriptStructure,
+  PacingAnalysis,
+} from '@/lib/types';
+import {
+  runAnalysis,
+} from '@/lib/agents';
+import type {
+  AgentResult,
+  SentimentAnalysisResult as AgentSentimentResult,
+  PainPointsResult,
+  QuestionsAnalysisResult,
+  HookAnalysisResult,
+  PacingAnalysisResult,
+  StructureAnalysisResult,
+  SynthesizerResult,
+  OrchestratorResult,
+} from '@/lib/agents';
 
 export const maxDuration = 300; // 5 minutes for LLM analysis
 
-interface OpenRouterMessage {
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-}
-
-interface OpenRouterResponse {
-  choices: Array<{
-    message: {
-      content: string;
-    };
-  }>;
-  error?: {
-    message: string;
-  };
-}
-
-// Model-specific configurations for optimal output
-// CRITICAL: Max tokens MUST be high enough for comprehensive analysis (10K-20K words)
-const MODEL_CONFIGS: Record<string, { maxTokens: number; temperature: number }> = {
-  // Free models - push to limits for detailed responses
-  'x-ai/grok-4.1-fast:free': { maxTokens: 131072, temperature: 0.5 },  // 128K max, request high for detail
-  'openai/gpt-oss-20b:free': { maxTokens: 32000, temperature: 0.5 },
-  'z-ai/glm-4.5-air:free': { maxTokens: 32000, temperature: 0.5 },
-
-  // Google models - MASSIVE context, use it
-  'google/gemini-3-pro-preview': { maxTokens: 100000, temperature: 0.5 },
-  'google/gemini-2.5-pro-preview-06-05': { maxTokens: 100000, temperature: 0.5 },
-  'google/gemini-2.5-flash-preview-05-20': { maxTokens: 65000, temperature: 0.5 },
-
-  // OpenAI models - increased for comprehensive output
-  'openai/gpt-5.1': { maxTokens: 32000, temperature: 0.6 },
-  'openai/gpt-4o-mini': { maxTokens: 32000, temperature: 0.6 },
-  'openai/gpt-4o': { maxTokens: 32000, temperature: 0.6 },
-  'openai/gpt-oss-120b:exacto': { maxTokens: 32000, temperature: 0.5 },
-
-  // Anthropic Claude models - known for following instructions well
-  'anthropic/claude-haiku-4.5': { maxTokens: 16384, temperature: 0.6 },
-  'anthropic/claude-opus-4.5': { maxTokens: 32000, temperature: 0.6 },
-  'anthropic/claude-sonnet-4.5': { maxTokens: 32000, temperature: 0.6 },
-  'anthropic/claude-sonnet-4': { maxTokens: 32000, temperature: 0.6 },
-
-  // xAI Grok models - increase for better output
-  'x-ai/grok-4': { maxTokens: 65000, temperature: 0.5 },
-  'x-ai/grok-3-mini': { maxTokens: 32000, temperature: 0.5 },
-  'x-ai/grok-4-fast': { maxTokens: 65000, temperature: 0.5 },
-
-  // Zhipu AI models
-  'z-ai/glm-4.6': { maxTokens: 32000, temperature: 0.5 },
-  'z-ai/glm-4.5': { maxTokens: 32000, temperature: 0.5 },
-
-  'default': { maxTokens: 32000, temperature: 0.5 }
+const PRIORITY_RANK: Record<string, number> = {
+  high: 1,
+  medium: 2,
+  low: 3,
 };
 
-async function callOpenRouter(
-  messages: OpenRouterMessage[],
-  model: AIModel
-): Promise<string> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
+// =============================================================
+// Orchestrator-based pipeline (parallel agents)
+// =============================================================
 
-  if (!apiKey) {
-    throw new Error('OpenRouter API key not configured');
-  }
+function mapSentimentNew(agent?: AgentResult<AgentSentimentResult>): SentimentAnalysis {
+  const breakdown = agent?.data?.sentimentBreakdown;
+  const overall = agent?.data?.overallSentiment ?? 'mixed';
 
-  const config = MODEL_CONFIGS[model] || MODEL_CONFIGS['default'];
-
-  // Some models struggle with strict JSON formatting - only use it for models that support it well
-  const supportsJsonMode = model.includes('gemini') || model.includes('gpt-4') || model.includes('claude');
-
-  const requestBody: Record<string, unknown> = {
-    model,
-    messages,
-    max_tokens: config.maxTokens,
-    temperature: config.temperature,
-    // Add provider-specific settings for better quality
-    provider: {
-      order: ['Google', 'Anthropic', 'OpenAI'],
-      allow_fallbacks: true
-    }
-  };
-
-  // Only add response_format for models that handle it well
-  if (supportsJsonMode) {
-    requestBody.response_format = { type: 'json_object' };
-  }
-
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://youtube-deep-analyzer.vercel.app',
-      'X-Title': 'YouTube Deep Analyzer'
+  return {
+    overall,
+    score: Math.round((breakdown?.positive ?? 0) - (breakdown?.negative ?? 0)),
+    distribution: {
+      positive: breakdown?.positive ?? 0,
+      negative: breakdown?.negative ?? 0,
+      neutral: breakdown?.neutral ?? 0,
     },
-    body: JSON.stringify(requestBody)
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error('OpenRouter error:', errorText);
-    throw new Error(`OpenRouter API error: ${response.status}`);
-  }
-
-  const data: OpenRouterResponse = await response.json();
-
-  if (data.error) {
-    throw new Error(data.error.message);
-  }
-
-  return data.choices[0]?.message?.content || '';
+    positiveDrivers: (agent?.data?.topPositiveThemes ?? []).map((theme) => ({
+      driver: theme,
+      intensity: 'moderate',
+      frequency: 1,
+      sampleComments: [],
+    })),
+    negativeDrivers: (agent?.data?.topNegativeThemes ?? []).map((theme) => ({
+      driver: theme,
+      intensity: 'moderate',
+      frequency: 1,
+      sampleComments: [],
+    })),
+  };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function parseAnalysisResponse(content: string): any {
-  // Try to extract JSON from the response
-  let jsonContent = content;
+function mapPainPointsNew(agent?: AgentResult<PainPointsResult>): PainPoint[] {
+  if (!agent?.data?.painPoints) return [];
 
-  console.log('Raw response length:', content.length);
-  console.log('First 500 chars:', content.slice(0, 500));
-  console.log('Last 500 chars:', content.slice(-500));
+  return agent.data.painPoints.map((point) => ({
+    pain: point.issue,
+    intensity:
+      point.intensity === 'high' ? 'severe' : point.intensity === 'medium' ? 'moderate' : 'mild',
+    frequency: point.frequency ?? 1,
+    sampleComments: point.exampleComments ?? [],
+    desiredSolution: point.contentOpportunity,
+    potentialSolution: point.contentOpportunity,
+  }));
+}
 
-  // Handle markdown code blocks
-  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (jsonMatch) {
-    console.log('Found JSON in markdown code block');
-    jsonContent = jsonMatch[1];
+function mapHookNew(agent?: AgentResult<HookAnalysisResult>): HookAnalysis | undefined {
+  if (!agent?.data) return undefined;
+  const data = agent.data;
+
+  // Map agent hookType to legacy HookAnalysis hookType
+  const hookTypeMap: Record<string, HookAnalysis['hookType']> = {
+    'curiosity': 'curiosity',
+    'pain-agitation': 'pain-agitation',
+    'promise': 'promise',
+    'story': 'story',
+    'question': 'question',
+    'statistic': 'statistic',
+    'controversy': 'controversy',
+    'unknown': 'curiosity', // Fallback for unknown type
+  };
+
+  return {
+    hookType: hookTypeMap[data.hookType] || 'curiosity',
+    hookStrength: data.hookStrength,
+    effectiveness: data.effectiveness,
+    clarityScore: data.clarityScore,
+    timeToHook: data.timeToHook,
+    hookText: data.hookTranscript,
+    hookAnalysis: {
+      attentionGrab: {
+        score: data.attentionGrabScore ?? data.hookStrength ?? 0,
+        whatWorked: '',
+        whatFailed: '',
+        viewerReactions: [],
+      },
+      clarityOfPromise: {
+        score: data.clarityScore ?? 0,
+        promiseMade: data.hookTranscript ?? '',
+        isPromiseClear: true,
+        viewerExpectations: [],
+      },
+      curiosityGenerated: {
+        score: data.curiosityScore ?? 0,
+        openLoops: [],
+        tensionBuilt: '',
+      },
+      timeToHook: data.timeToHook ?? 0,
+      wastes: [],
+    },
+    improvements: data.improvements,
+  };
+}
+
+function mapStructureNew(agent?: AgentResult<StructureAnalysisResult>): ScriptStructure | undefined {
+  if (!agent?.data) return undefined;
+
+  const scoreFromEffectiveness = (effectiveness?: 'strong' | 'moderate' | 'weak') => {
+    if (effectiveness === 'strong') return 9;
+    if (effectiveness === 'moderate') return 6;
+    if (effectiveness === 'weak') return 3;
+    return undefined;
+  };
+
+  return {
+    totalSections: agent.data.totalSections ?? agent.data.sections?.length ?? 0,
+    sections: (agent.data.sections ?? []).map((section, index) => ({
+      id: index + 1,
+      title: section.name,
+      startTime: section.timeRange,
+      endTime: section.timeRange,
+      duration: section.timeRange,
+      purpose: section.purpose,
+      summary: section.keyPoints?.join('; '),
+      keyQuotes: section.keyPoints,
+      effectiveness: scoreFromEffectiveness(section.effectiveness),
+      improvements: [],
+      viewerReactions: { positive: [], negative: [], questions: [] },
+    })),
+    structureScore: agent.data.structureScore,
+    flowScore: agent.data.flowScore,
+    transitionQuality: agent.data.transitionQuality,
+    logicalGaps: agent.data.logicalGaps ?? [],
+    redundancies: agent.data.redundancies ?? [],
+  };
+}
+
+function mapPacingNew(agent?: AgentResult<PacingAnalysisResult>): PacingAnalysis | undefined {
+  if (!agent?.data) return undefined;
+
+  return {
+    overallPace: agent.data.overallPace,
+    averageWPM: agent.data.averageWPM,
+    pacingIssues: (agent.data.sections ?? []).map((section) => ({
+      timestamp: section.timeRange,
+      issue: section.issue ?? section.pace,
+      wordsPerMinute: section.wpm,
+      description: section.issue,
+    })),
+    fastSections: (agent.data.fastSections ?? []).map((time) => ({
+      timestamp: time,
+      issue: 'fast',
+      wordsPerMinute: undefined,
+      description: 'Pace may be too fast',
+    })),
+    slowSections: (agent.data.slowSections ?? []).map((time) => ({
+      timestamp: time,
+      issue: 'slow',
+      wordsPerMinute: undefined,
+      description: 'Pace may be too slow',
+    })),
+  };
+}
+
+function mapKnowledgeGapsNew(agent?: AgentResult<QuestionsAnalysisResult>): KnowledgeGap[] {
+  const gaps = agent?.data?.knowledgeGaps ?? [];
+  const topQuestions = agent?.data?.topQuestions ?? [];
+
+  const mapped: KnowledgeGap[] = gaps.map((gap) => ({
+    topic: gap,
+    sampleQuestions: [] as string[],
+  }));
+
+  if (topQuestions.length) {
+    mapped.push(
+      ...topQuestions.map((q) => ({
+        topic: q,
+        sampleQuestions: [q],
+        confusionLevel: 'needs-clarification' as const,
+      }))
+    );
   }
 
-  // Sometimes models add text before/after - try to find the JSON object
-  const jsonObjectMatch = content.match(/\{[\s\S]*\}/);
-  if (!jsonMatch && jsonObjectMatch) {
-    console.log('Extracting JSON object from text');
-    jsonContent = jsonObjectMatch[0];
-  }
+  return mapped;
+}
 
-  // Clean up any leading/trailing whitespace
-  jsonContent = jsonContent.trim();
+function mapResonanceNew(synth?: AgentResult<SynthesizerResult>): ContentResonance {
+  const strengths = synth?.data?.strengths ?? [];
+  const weaknesses = synth?.data?.weaknesses ?? [];
 
-  // Remove any BOM or invisible characters
-  jsonContent = jsonContent.replace(/^\uFEFF/, '');
+  return {
+    whatWorked: strengths.map((item) => ({ element: item, evidence: [] })),
+    whatFlopped: weaknesses.map((item) => ({ element: item, evidence: [] })),
+  };
+}
 
-  // Check if response was truncated
-  if (!jsonContent.endsWith('}') && !jsonContent.endsWith(']')) {
-    console.warn('Response appears truncated - trying to fix');
-    // Try to close any open braces/brackets
-    const openBraces = (jsonContent.match(/\{/g) || []).length;
-    const closeBraces = (jsonContent.match(/\}/g) || []).length;
-    const openBrackets = (jsonContent.match(/\[/g) || []).length;
-    const closeBrackets = (jsonContent.match(/\]/g) || []).length;
+function mapTopRecommendationsNew(synth?: AgentResult<SynthesizerResult>): TopRecommendation[] {
+  const recs = synth?.data?.topRecommendations ?? [];
 
-    // Add missing closing brackets/braces
-    for (let i = 0; i < openBrackets - closeBrackets; i++) {
-      jsonContent += ']';
-    }
-    for (let i = 0; i < openBraces - closeBraces; i++) {
-      jsonContent += '}';
-    }
-  }
+  return recs.map((rec) => ({
+    priority: PRIORITY_RANK[rec.priority] ?? 3,
+    category: rec.category as TopRecommendation['category'],
+    recommendation: rec.recommendation,
+    reasoning: rec.impact,
+    implementation: rec.recommendation,
+    expectedImpact: rec.impact,
+  }));
+}
 
-  try {
-    return JSON.parse(jsonContent);
-  } catch (e) {
-    console.error('JSON parse error:', e);
-    console.error('Content preview:', jsonContent.slice(0, 1000));
-    console.error('Content end:', jsonContent.slice(-500));
+function mapContentIdeasNew(synth?: AgentResult<SynthesizerResult>): string[] {
+  const ideas = synth?.data?.nextVideoIdeas ?? [];
+  return ideas.map((idea) => `${idea.title}${idea.hook ? ` — ${idea.hook}` : ''}`);
+}
 
-    // Try to fix common JSON issues
-    try {
-      // Remove trailing commas
-      let fixed = jsonContent
-        .replace(/,\s*}/g, '}')
-        .replace(/,\s*]/g, ']')
-        // Fix unescaped quotes in strings
-        .replace(/\\'/g, "'")
-        // Remove comments if any
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\/\/.*/g, '');
+function buildDeepAnalysisResultNew(
+  orchestratorResult: OrchestratorResult,
+  data: ScrapedData,
+  model: AIModel
+): DeepAnalysisResult {
+  const transcriptWordCount = data.transcript?.fullText
+    ? data.transcript.fullText.split(/\\s+/).length
+    : undefined;
+  const wordsPerMinute = data.transcript?.totalDuration
+    ? Math.round((transcriptWordCount ?? 0) / (data.transcript.totalDuration / 60000 || 1))
+    : undefined;
 
-      return JSON.parse(fixed);
-    } catch (e2) {
-      console.error('Second parse attempt failed:', e2);
-      throw new Error('Failed to parse AI response as JSON. The model may have generated incomplete output. Response length: ' + content.length);
-    }
-  }
+  const questionsAgent = orchestratorResult.agentResults.questions;
+  const synthesizer = orchestratorResult.synthesis;
+
+  return {
+    videoId: data.videoId,
+    videoTitle: data.videoTitle,
+    channelName: data.channelName,
+    analyzedAt: new Date().toISOString(),
+    model,
+
+    dataSourcesSummary: {
+      commentsAnalyzed: data.comments.length,
+      transcriptAvailable: Boolean(data.transcript),
+      transcriptDuration: data.transcript
+        ? `${Math.round(data.transcript.totalDuration / 60000)} minutes`
+        : undefined,
+      transcriptWordCount,
+      wordsPerMinute,
+      analysisDepth: orchestratorResult.success ? 'full-agents' : 'partial',
+    },
+
+    audienceProfile: undefined,
+    sentiment: mapSentimentNew(orchestratorResult.agentResults.sentiment),
+    painPoints: mapPainPointsNew(orchestratorResult.agentResults.painPoints),
+    audienceDesires: [],
+    objections: [],
+    knowledgeGaps: mapKnowledgeGapsNew(questionsAgent),
+    demandSignals: [],
+
+    hookAnalysis: mapHookNew(orchestratorResult.agentResults.hook),
+    scriptStructure: mapStructureNew(orchestratorResult.agentResults.structure),
+    contentDelivery: undefined,
+    contentGaps: undefined,
+    engagementPrediction: undefined,
+    pacingAnalysis: mapPacingNew(orchestratorResult.agentResults.pacing),
+
+    quotableLines: [],
+    resonance: mapResonanceNew(synthesizer),
+    viralElements: undefined,
+    competitorMentions: [],
+    subscriberConversion: undefined,
+
+    nextVideoBlueprint: undefined,
+    scriptImprovements: undefined,
+    topRecommendations: mapTopRecommendationsNew(synthesizer),
+    blindSpots: [],
+
+    myths: [],
+    contentIdeas: mapContentIdeasNew(synthesizer),
+  };
 }
 
 export async function POST(request: NextRequest) {
   try {
     const {
       data,
-      model = 'google/gemini-2.5-pro-preview'
+      model = 'x-ai/grok-4.1-fast:free',
+      includeAnalytics = false,
     }: {
       data: ScrapedData;
       model?: AIModel;
+      includeAnalytics?: boolean;
     } = await request.json();
 
-    if (!data || !data.comments || data.comments.length === 0) {
+    if (!data) {
       return NextResponse.json(
         { success: false, error: 'No data provided for analysis' },
         { status: 400 }
       );
     }
 
-    console.log(`Starting analysis with ${model}`);
-    console.log(`Data: ${data.comments.length} comments, transcript: ${data.transcript ? 'yes' : 'no'}`);
+    const transcriptText = data.transcript?.fullText;
+    const transcriptSections = data.transcript?.sections.map((section) => ({
+      startTime: section.startTime,
+      endTime: section.endTime,
+      text: section.content,
+    }));
 
-    const prompt = buildDeepAnalysisPrompt(data);
+    const comments = (data.comments ?? []).map((comment) => ({
+      text: comment.text,
+      likes: comment.likes ?? 0,
+    }));
 
-    console.log(`Prompt length: ${prompt.length} characters (~${Math.round(prompt.length / 4)} tokens)`);
-
-    // Use system message for better instruction following
-    const systemMessage = `You are an expert YouTube content strategist and data analyst. Your task is to provide deep, actionable analysis of YouTube videos based on their comments and transcripts.
-
-CRITICAL INSTRUCTIONS:
-1. You MUST respond with ONLY valid JSON - start with { and end with }
-2. Be SPECIFIC - use exact quotes, timestamps, and numbers
-3. Be ACTIONABLE - every insight must tell the creator exactly what to do
-4. Be THOROUGH but CONCISE - fill out ALL required fields but keep each item focused
-5. Be HONEST - if something didn't work, say it clearly with evidence
-
-IMPORTANT: Your response will be cut off if too long, so prioritize:
-- Quality over quantity
-- 3-5 high-quality items per array (not 10+)
-- Keep sampleComments to 1-3 per item (not 5+)
-- Keep descriptions under 200 chars each
-
-MINIMUM REQUIREMENTS (keep concise):
-   - painPoints: 3-5 items, 1-2 sampleComments each
-   - audienceDesires: 2-3 items
-   - knowledgeGaps: 2-3 items, 1-2 sampleQuestions each
-   - demandSignals: 2-3 items
-   - sentiment.positiveDrivers: 2-3 items, 1-2 sampleComments each
-   - sentiment.negativeDrivers: 1-2 items, 1-2 sampleComments each
-   - resonance.whatWorked: 2-3 items with evidence
-   - resonance.whatFlopped: 1-2 items with evidence
-   - topRecommendations: 3-5 specific actionable items
-   - If transcript: hookAnalysis, scriptStructure with 3-5 sections, contentGaps
-
-CRITICAL: Ensure JSON is COMPLETE and VALID. If running out of tokens, close all arrays/objects properly. DO NOT truncate mid-field.`;
-
-    const messages: OpenRouterMessage[] = [
+    const orchestratorResult = await runAnalysis(
       {
-        role: 'system',
-        content: systemMessage
+        videoId: data.videoId,
+        videoTitle: data.videoTitle,
+        channelName: data.channelName,
+        views: data.viewCount,
+        likes: data.likeCount,
+        commentCount: data.commentCount,
+        duration: data.duration,
+        transcript: transcriptText,
+        transcriptSections,
+        comments,
+        includeAnalytics,
+        synthesizerModel: model,
       },
-      {
-        role: 'user',
-        content: prompt
-      }
-    ];
+      undefined
+    );
 
-    const responseContent = await callOpenRouter(messages, model);
-
-    console.log(`Response length: ${responseContent.length} characters`);
-
-    let analysisData;
-    try {
-      analysisData = parseAnalysisResponse(responseContent);
-    } catch (parseError) {
-      console.error('Failed to parse response, returning minimal analysis:', parseError);
-      // Return a minimal valid analysis if parsing completely fails
-      analysisData = {
-        sentiment: {
-          overall: 'mixed',
-          score: 0,
-          distribution: { positive: 50, negative: 25, neutral: 25 },
-          positiveDrivers: [],
-          negativeDrivers: []
-        },
-        resonance: {
-          whatWorked: [],
-          whatFlopped: []
-        },
-        painPoints: [],
-        knowledgeGaps: [],
-        demandSignals: [],
-        topRecommendations: ['Unable to parse AI response - try using a different model like Gemini 2.5 Pro or Claude Sonnet 4.5'],
-        contentIdeas: [],
-        myths: []
-      };
-    }
-
-    // Return the full analysis data - the frontend will handle display
-    // This preserves all the rich fields the model generates
-    const result = {
-      videoId: data.videoId,
-      videoTitle: data.videoTitle,
-      channelName: data.channelName,
-      analyzedAt: new Date().toISOString(),
-      model: model,
-
-      // Metadata
-      dataSourcesSummary: analysisData.dataSourcesSummary || {
-        commentsAnalyzed: data.comments.length,
-        transcriptAvailable: !!data.transcript,
-        transcriptDuration: data.transcript
-          ? `${Math.floor(data.transcript.totalDuration / 60000)} minutes`
-          : undefined,
-        transcriptWordCount: data.transcript
-          ? data.transcript.fullText.split(/\s+/).length
-          : undefined
-      },
-
-      // Core analysis fields - preserve whatever the model returns
-      audienceProfile: analysisData.audienceProfile,
-      sentiment: analysisData.sentiment,
-      hookAnalysis: analysisData.hookAnalysis,
-      scriptStructure: analysisData.scriptStructure,
-      contentDelivery: analysisData.contentDelivery,
-      contentGaps: analysisData.contentGaps,
-      engagementPrediction: analysisData.engagementPrediction,
-
-      // Audience insights
-      painPoints: analysisData.painPoints || [],
-      audienceDesires: analysisData.audienceDesires || [],
-      objections: analysisData.objections || [],
-      knowledgeGaps: analysisData.knowledgeGaps || [],
-      demandSignals: analysisData.demandSignals || [],
-
-      // Content insights
-      quotableLines: analysisData.quotableLines || [],
-      resonance: analysisData.resonance,
-      viralElements: analysisData.viralElements,
-      competitorMentions: analysisData.competitorMentions || [],
-      subscriberConversion: analysisData.subscriberConversion,
-
-      // Actionable outputs
-      nextVideoBlueprint: analysisData.nextVideoBlueprint,
-      scriptImprovements: analysisData.scriptImprovements,
-      topRecommendations: analysisData.topRecommendations || [],
-      blindSpots: analysisData.blindSpots || [],
-
-      // Legacy fields for backward compatibility
-      myths: analysisData.myths || [],
-      contentIdeas: analysisData.contentIdeas || analysisData.nextVideoBlueprint?.alternativeTopics?.map(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (t: any) => t.title
-      ) || [],
-      pacingAnalysis: analysisData.contentDelivery?.pacingAnalysis || analysisData.pacingAnalysis
-    };
-
-    console.log('Analysis complete - fields populated:', Object.keys(result).filter(k => result[k as keyof typeof result] != null).length);
+    const analysis = buildDeepAnalysisResultNew(orchestratorResult, data, model);
 
     return NextResponse.json({
-      success: true,
-      analysis: result
+      success: orchestratorResult.success,
+      analysis,
+      errors: orchestratorResult.errors,
     });
-
   } catch (error) {
-    console.error('Analysis error:', error);
+    console.error('Analysis error (orchestrator path):', error);
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : 'Analysis failed' },
       { status: 500 }

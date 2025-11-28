@@ -1,18 +1,21 @@
 'use client';
 
 import { AnalysisProgress, AnalysisStep } from '@/lib/types';
-import { 
-  MessageSquare, 
-  FileText, 
-  Brain, 
-  CheckCircle, 
+import {
+  MessageSquare,
+  FileText,
+  Brain,
+  CheckCircle,
   AlertCircle,
   Loader2,
   Sparkles
 } from 'lucide-react';
+import { AgentStatus } from './AgentStatus';
 
 interface LoadingStateProps {
   progress: AnalysisProgress;
+  hasTranscript?: boolean;
+  hasComments?: boolean;
 }
 
 const STEPS: { step: AnalysisStep; label: string; icon: React.ReactNode }[] = [
@@ -22,8 +25,9 @@ const STEPS: { step: AnalysisStep; label: string; icon: React.ReactNode }[] = [
   { step: 'complete', label: 'Complete', icon: <CheckCircle className="w-5 h-5" /> },
 ];
 
-export function LoadingState({ progress }: LoadingStateProps) {
+export function LoadingState({ progress, hasTranscript = true, hasComments = true }: LoadingStateProps) {
   const currentStepIndex = STEPS.findIndex(s => s.step === progress.step);
+  const isAnalyzing = progress.step === 'analyzing';
   
   return (
     <div className="glass-card p-8 max-w-2xl mx-auto">
@@ -95,10 +99,19 @@ export function LoadingState({ progress }: LoadingStateProps) {
         })}
       </div>
 
+      {/* Agent Status - Show during analysis phase */}
+      {isAnalyzing && (
+        <AgentStatus
+          isAnalyzing={isAnalyzing}
+          hasTranscript={hasTranscript}
+          hasComments={hasComments}
+        />
+      )}
+
       {/* Progress Bar */}
-      <div className="relative">
+      <div className="relative mt-6">
         <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
-          <div 
+          <div
             className="h-full bg-gradient-to-r from-sky-500 to-violet-500 rounded-full transition-all duration-500 progress-animate"
             style={{ width: `${progress.progress}%` }}
           />

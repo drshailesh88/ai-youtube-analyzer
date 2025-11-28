@@ -198,6 +198,79 @@ Analyze the hook and return ONLY a valid JSON object with this structure:
 }
 
 /**
+ * Build prompt for pacing analysis agent
+ */
+function buildPacingPrompt(
+  transcriptSections: { startTime: number; endTime: number; text: string }[],
+  duration: string
+): string {
+  const sections = transcriptSections
+    .slice(0, 15)
+    .map(
+      (section, i) =>
+        `[${i + 1}] ${section.startTime}s-${section.endTime}s: ${section.text.slice(0, 200)}`
+    )
+    .join('\n');
+
+  return `You are a pacing analyst for YouTube videos.
+
+VIDEO DURATION: ${duration}
+
+TRANSCRIPT SECTIONS (timestamped):
+${sections}
+
+Analyze pacing and return ONLY JSON:
+{
+  "overallPace": "too-fast|optimal|too-slow|inconsistent",
+  "averageWPM": number,
+  "sections": [
+    {
+      "timeRange": "0s-60s",
+      "wpm": number,
+      "pace": "fast|optimal|slow",
+      "issue": "optional issue description"
+    }
+  ],
+  "fastSections": ["0s-60s"],
+  "slowSections": ["120s-180s"],
+  "recommendations": ["rec 1", "rec 2"]
+}`;
+}
+
+/**
+ * Build prompt for structure analysis agent
+ */
+function buildStructurePrompt(fullTranscript: string, duration: string, videoTitle: string): string {
+  return `You are an expert at breaking down YouTube video structure.
+
+VIDEO TITLE: ${videoTitle}
+VIDEO DURATION: ${duration}
+
+FULL TRANSCRIPT:
+${fullTranscript.slice(0, 12000)}
+
+Return ONLY JSON:
+{
+  "totalSections": number,
+  "sections": [
+    {
+      "name": "section name",
+      "purpose": "purpose",
+      "timeRange": "00:00-02:00",
+      "effectiveness": "strong|moderate|weak",
+      "keyPoints": ["point 1", "point 2"]
+    }
+  ],
+  "structureScore": 1-10,
+  "flowScore": 1-10,
+  "transitionQuality": "smooth|adequate|choppy",
+  "logicalGaps": ["gap 1"],
+  "redundancies": ["redundant point"],
+  "recommendations": ["rec 1", "rec 2"]
+}`;
+}
+
+/**
  * Build prompt for sentiment analysis agent
  */
 function buildSentimentPrompt(
@@ -273,6 +346,42 @@ Return ONLY a valid JSON object with this structure:
   "topFrustrations": ["frustration 1", "frustration 2"],
   "unmetNeeds": ["need 1", "need 2"],
   "contentGaps": ["gap 1", "gap 2"]
+}`;
+}
+
+/**
+ * Build prompt for questions agent
+ */
+function buildQuestionsPrompt(
+  comments: { text: string; likes: number }[],
+  videoTitle: string
+): string {
+  const sampleComments = comments
+    .slice(0, 120)
+    .map((c, i) => `[${i + 1}] (${c.likes} likes): ${c.text}`)
+    .join('\n');
+
+  return `You are an analyst extracting viewer questions from YouTube comments.
+
+VIDEO TITLE: ${videoTitle}
+
+COMMENTS:
+${sampleComments}
+
+Return ONLY a valid JSON object:
+{
+  "questions": [
+    {
+      "question": "viewer question",
+      "frequency": number,
+      "urgency": "high|medium|low",
+      "answered": true|false,
+      "contentIdea": "how to answer in future content"
+    }
+  ],
+  "topQuestions": ["question 1", "question 2"],
+  "knowledgeGaps": ["gap 1"],
+  "faqOpportunities": ["faq topic 1"]
 }`;
 }
 
@@ -370,7 +479,29 @@ export async function runAnalysis(
       })
     );
 
-    // TODO: Add pacing and structure agents
+    if (input.transcriptSections?.length) {
+      agentPromises.push(
+        runAgent<PacingAnalysisResult>(
+          'pacing',
+          buildPacingPrompt(input.transcriptSections, input.duration),
+          onProgress
+        ).then((result) => {
+          agentResults.pacing = result;
+          if (!result.success) errors.push(`Pacing: ${result.error}`);
+        })
+      );
+    }
+
+    agentPromises.push(
+      runAgent<StructureAnalysisResult>(
+        'structure',
+        buildStructurePrompt(input.transcript, input.duration, input.videoTitle),
+        onProgress
+      ).then((result) => {
+        agentResults.structure = result;
+        if (!result.success) errors.push(`Structure: ${result.error}`);
+      })
+    );
   }
 
   // Comment agents
@@ -399,7 +530,17 @@ export async function runAnalysis(
       })
     );
 
-    // TODO: Add questions agent
+    // Questions agent
+    agentPromises.push(
+      runAgent<QuestionsAnalysisResult>(
+        'questions',
+        buildQuestionsPrompt(input.comments, input.videoTitle),
+        onProgress
+      ).then((result) => {
+        agentResults.questions = result;
+        if (!result.success) errors.push(`Questions: ${result.error}`);
+      })
+    );
   }
 
   // TODO: Add analytics agents if includeAnalytics is true

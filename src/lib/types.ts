@@ -801,7 +801,15 @@ export interface ModelOption {
 }
 
 export const AI_MODELS: ModelOption[] = [
-  // FREE Models (3 total - Default: Grok 4.1 Fast)
+  // FREE Models (Default: Grok 4.1 Fast)
+  {
+    id: 'google/gemini-2.0-flash-exp:free',
+    name: 'Gemini 2.0 Flash (Free)',
+    description: 'Google, huge context',
+    contextWindow: '1M tokens',
+    category: 'free',
+    costTier: 'free'
+  },
   {
     id: 'x-ai/grok-4.1-fast:free',
     name: 'Grok 4.1 Fast (Free)',
