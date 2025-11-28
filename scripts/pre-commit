@@ -1,0 +1,61 @@
+#!/bin/bash
+# Pre-commit hook to prevent API key leaks
+# Install: cp scripts/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+
+echo "Scanning for potential API key leaks..."
+
+# Patterns that indicate API keys
+PATTERNS=(
+    "AIza[0-9A-Za-z_-]{35}"           # Google API keys
+    "sk-[a-zA-Z0-9]{48}"               # OpenAI keys
+    "gsk_[a-zA-Z0-9]{52}"              # Groq keys
+    "xai-[a-zA-Z0-9]{32}"              # xAI keys
+    "sk-ant-[a-zA-Z0-9-]{95}"          # Anthropic keys
+    "ghp_[a-zA-Z0-9]{36}"              # GitHub tokens
+    "firebase.*\"[A-Za-z0-9_-]{39}\""  # Firebase keys in strings
+)
+
+# Files to check (staged files only)
+FILES=$(git diff --cached --name-only --diff-filter=ACM)
+
+if [ -z "$FILES" ]; then
+    echo "No files to check."
+    exit 0
+fi
+
+FOUND_ISSUES=0
+
+for pattern in "${PATTERNS[@]}"; do
+    MATCHES=$(echo "$FILES" | xargs grep -l -E "$pattern" 2>/dev/null | grep -v ".env.example")
+    if [ -n "$MATCHES" ]; then
+        echo "ERROR: Potential API key matching pattern '$pattern' found in:"
+        echo "$MATCHES"
+        FOUND_ISSUES=1
+    fi
+done
+
+# Also check for common key variable assignments with actual values
+SUSPECT_PATTERNS=(
+    "API_KEY\s*=\s*['\"][A-Za-z0-9_-]{20,}['\"]"
+    "SECRET\s*=\s*['\"][A-Za-z0-9_-]{20,}['\"]"
+    "TOKEN\s*=\s*['\"][A-Za-z0-9_-]{20,}['\"]"
+)
+
+for pattern in "${SUSPECT_PATTERNS[@]}"; do
+    MATCHES=$(echo "$FILES" | xargs grep -l -E "$pattern" 2>/dev/null | grep -v ".env.example")
+    if [ -n "$MATCHES" ]; then
+        echo "WARNING: Suspicious key assignment found in:"
+        echo "$MATCHES"
+        echo "Please verify these are not real API keys."
+    fi
+done
+
+if [ $FOUND_ISSUES -eq 1 ]; then
+    echo ""
+    echo "Commit blocked! Remove API keys before committing."
+    echo "If these are false positives, use: git commit --no-verify"
+    exit 1
+fi
+
+echo "No API keys detected. Proceeding with commit."
+exit 0

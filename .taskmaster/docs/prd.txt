@@ -1,0 +1,80 @@
+# YouTube Channel Analysis Tool - Product Requirements Document
+
+## Overview
+AI-powered tool that analyzes YouTube channels/videos to provide content strategy insights. Uses parallel LLM agents with multi-model strategy to handle large contexts and avoid token overflow.
+
+## Problem Statement
+Current single-LLM approach causes:
+- Token overflow with transcript + 500 comments
+- Truncated/empty outputs
+- JSON parse errors
+- Poor reliability
+
+## Solution: Parallel Agent Architecture
+- 8+ specialized agents, each handling ~5-10k tokens
+- Multi-LLM strategy (Gemini, Grok, GLM, GPT-OSS - all free)
+- Synthesizer with swappable model (user choice)
+- YouTube Analytics integration (OAuth for channel owner)
+
+## Core Features
+
+### 1. Video Analysis
+- YouTube URL input with validation
+- Video metadata extraction (title, views, likes, comments)
+- 3-tier transcript fetching (youtube-transcript-api, Supadata, Gemini)
+- Comment fetching with pagination (up to 2000)
+
+### 2. Parallel Agent Analysis
+- Hook Agent: Analyze first 2 min of transcript
+- Pacing Agent: WPM per section analysis
+- Structure Agent: Section breakdown
+- Sentiment Agent: Comment sentiment analysis
+- Pain Points Agent: Extract frustrations
+- Questions Agent: Extract viewer questions
+- Retention Agent: Drop-off point analysis (via Analytics API)
+- Traffic Agent: Traffic source analysis (via Analytics API)
+
+### 3. Synthesis
+- Swappable synthesizer model (user dropdown)
+- Combines all agent outputs
+- Generates actionable insights
+- Reliable JSON output
+
+### 4. YouTube Analytics (OAuth)
+- Retention curves
+- Traffic sources
+- Demographics
+- Requires channel owner OAuth consent
+
+### 5. History
+- Firebase Firestore storage
+- ChatGPT-style collapsible sidebar
+- Restore past analyses
+
+### 6. Export
+- JSON export
+- CSV export
+- Notion format (future)
+
+## Technical Stack
+- Next.js 14 (React 18, TypeScript)
+- Tailwind CSS
+- Firebase Firestore
+- OpenRouter API (multi-LLM)
+- YouTube Data API v3
+- YouTube Analytics API
+
+## Free Models Used
+- google/gemini-2.0-flash-exp:free (1M context)
+- x-ai/grok-4.1-fast:free (128K context)
+- z-ai/glm-4.5-air:free (32K context)
+- openai/gpt-oss-20b:free (32K context)
+
+## Success Criteria
+1. No more JSON errors
+2. No more truncated outputs
+3. Multi-LLM working
+4. Synthesizer swappable
+5. Agent status visible in UI
+6. YouTube Analytics integration
+7. Channel-level analysis
