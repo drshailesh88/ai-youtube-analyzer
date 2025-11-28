@@ -15,7 +15,11 @@ export type AgentType =
   | 'questions'
   | 'retention'
   | 'traffic'
-  | 'synthesizer';
+  | 'synthesizer'
+  // Channel-level agents (Sprint 4)
+  | 'channelTrends'
+  | 'contentStrategy'
+  | 'channelSynthesizer';
 
 export interface AgentModelConfig {
   model: string;
@@ -107,6 +111,29 @@ export const AGENT_MODEL_CONFIG: Record<AgentType, AgentModelConfig> = {
     maxTokens: 8000,
     temperature: 0.5,
     description: 'Combines all agent outputs into final analysis',
+  },
+
+  // Channel-level agents (Sprint 4)
+  channelTrends: {
+    model: process.env.AGENT_MODEL_CHANNEL_TRENDS || FREE_MODELS.GEMINI_FLASH,
+    provider: 'Google',
+    maxTokens: 6000,
+    temperature: 0.3,
+    description: 'Analyzes trends across multiple videos in a channel',
+  },
+  contentStrategy: {
+    model: process.env.AGENT_MODEL_CONTENT_STRATEGY || FREE_MODELS.GROK_FAST,
+    provider: 'xAI',
+    maxTokens: 6000,
+    temperature: 0.4,
+    description: 'Generates content strategy insights from channel analysis',
+  },
+  channelSynthesizer: {
+    model: process.env.DEFAULT_CHANNEL_SYNTHESIZER_MODEL || FREE_MODELS.GROK_FAST,
+    provider: 'xAI',
+    maxTokens: 8000,
+    temperature: 0.5,
+    description: 'Synthesizes channel-level analysis into actionable recommendations',
   },
 };
 

@@ -39,7 +39,23 @@ export type {
   SynthesizerResult,
   OrchestratorInput,
   OrchestratorResult,
+  // Channel-level types (Sprint 4)
+  VideoAnalysisSummary,
+  ChannelTrendsInput,
+  ChannelTrendsAgentResult,
+  ContentStrategyInput,
+  ContentStrategyAgentResult,
+  ChannelSynthesizerInput,
+  ChannelSynthesizerResult,
+  ChannelOrchestratorInput,
+  ChannelOrchestratorResult,
 } from './types';
 
 // Orchestrator
-export { runAnalysis, getAgentConfigSummary } from './orchestrator';
+export {
+  runAnalysis,
+  getAgentConfigSummary,
+  // Channel-level analysis (Sprint 4)
+  runChannelAnalysis,
+  runLightweightVideoAnalysis,
+} from './orchestrator';

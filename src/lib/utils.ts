@@ -10,7 +10,53 @@ export function extractVideoId(url: string): string | null {
     const match = url.match(pattern);
     if (match) return match[1];
   }
-  
+
+  return null;
+}
+
+export interface ChannelIdentifier {
+  type: 'id' | 'handle' | 'customUrl' | 'user';
+  value: string;
+}
+
+export function extractChannelIdentifier(url: string): ChannelIdentifier | null {
+  // Clean up the URL
+  const cleanUrl = url.trim();
+
+  // Channel ID format: youtube.com/channel/UC...
+  const channelIdMatch = cleanUrl.match(/youtube\.com\/channel\/([a-zA-Z0-9_-]+)/);
+  if (channelIdMatch) {
+    return { type: 'id', value: channelIdMatch[1] };
+  }
+
+  // Handle format: youtube.com/@handle
+  const handleMatch = cleanUrl.match(/youtube\.com\/@([a-zA-Z0-9_.-]+)/);
+  if (handleMatch) {
+    return { type: 'handle', value: handleMatch[1] };
+  }
+
+  // Custom URL format: youtube.com/c/customname
+  const customUrlMatch = cleanUrl.match(/youtube\.com\/c\/([a-zA-Z0-9_-]+)/);
+  if (customUrlMatch) {
+    return { type: 'customUrl', value: customUrlMatch[1] };
+  }
+
+  // User format: youtube.com/user/username
+  const userMatch = cleanUrl.match(/youtube\.com\/user\/([a-zA-Z0-9_-]+)/);
+  if (userMatch) {
+    return { type: 'user', value: userMatch[1] };
+  }
+
+  // Direct handle (just @username)
+  if (cleanUrl.startsWith('@')) {
+    return { type: 'handle', value: cleanUrl.slice(1) };
+  }
+
+  // Direct channel ID (starts with UC)
+  if (cleanUrl.match(/^UC[a-zA-Z0-9_-]{22}$/)) {
+    return { type: 'id', value: cleanUrl };
+  }
+
   return null;
 }
 

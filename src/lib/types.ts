@@ -973,3 +973,195 @@ export const AI_MODELS: ModelOption[] = [
     costTier: 'medium'
   }
 ];
+
+// ============================================
+// CHANNEL-LEVEL ANALYSIS TYPES (Sprint 4)
+// ============================================
+
+export interface ChannelInfo {
+  channelId: string;
+  channelName: string;
+  channelUrl: string;
+  subscriberCount: number;
+  videoCount: number;
+  viewCount: number;
+  description: string;
+  customUrl?: string;
+  thumbnailUrl?: string;
+  country?: string;
+  publishedAt: string;
+}
+
+export interface ChannelVideo {
+  videoId: string;
+  title: string;
+  description: string;
+  publishedAt: string;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  duration: string;
+  thumbnailUrl?: string;
+}
+
+export interface ChannelMetrics {
+  totalVideosAnalyzed: number;
+  totalViews: number;
+  totalLikes: number;
+  totalComments: number;
+  averageViews: number;
+  averageLikes: number;
+  averageComments: number;
+  engagementRate: number;
+  viewsGrowthTrend: 'growing' | 'stable' | 'declining';
+  topPerformingVideos: ChannelVideo[];
+  underperformingVideos: ChannelVideo[];
+}
+
+export interface ChannelTrendsResult {
+  contentThemes: Array<{
+    theme: string;
+    frequency: number;
+    averagePerformance: number;
+    trend: 'rising' | 'stable' | 'declining';
+  }>;
+  postingPatterns: {
+    averagePostsPerMonth: number;
+    bestDayToPost: string;
+    bestTimeToPost: string;
+    consistency: 'consistent' | 'irregular' | 'sporadic';
+  };
+  audienceGrowth: {
+    trend: 'accelerating' | 'steady' | 'slowing';
+    recentMomentum: string;
+  };
+  hookPatterns: {
+    mostEffectiveHookTypes: string[];
+    averageHookStrength: number;
+  };
+  pacingInsights: {
+    averageWPM: number;
+    optimalVideoLength: string;
+  };
+}
+
+export interface ContentStrategyResult {
+  strengths: Array<{
+    strength: string;
+    evidence: string;
+    videos: string[];
+  }>;
+  weaknesses: Array<{
+    weakness: string;
+    evidence: string;
+    fix: string;
+  }>;
+  opportunities: Array<{
+    opportunity: string;
+    audienceDemand: string;
+    suggestedTitle: string;
+    estimatedImpact: 'high' | 'medium' | 'low';
+  }>;
+  contentGaps: Array<{
+    topic: string;
+    audienceInterest: number;
+    competitorCoverage: string;
+  }>;
+  recommendations: Array<{
+    priority: number;
+    recommendation: string;
+    implementation: string;
+    expectedImpact: string;
+  }>;
+}
+
+export interface ChannelAnalysisResult {
+  channelInfo: ChannelInfo;
+  analyzedAt: string;
+  model?: string;
+
+  // Aggregated metrics
+  metrics: ChannelMetrics;
+
+  // Channel-level agent results
+  trends: ChannelTrendsResult;
+  contentStrategy: ContentStrategyResult;
+
+  // Aggregated from individual video analyses
+  aggregatedSentiment: {
+    overall: 'positive' | 'negative' | 'mixed' | 'neutral';
+    averageScore: number;
+    distribution: {
+      positive: number;
+      negative: number;
+      neutral: number;
+    };
+  };
+
+  commonPainPoints: Array<{
+    pain: string;
+    frequency: number;
+    acrossVideos: number;
+  }>;
+
+  topKnowledgeGaps: Array<{
+    topic: string;
+    totalQuestions: number;
+    acrossVideos: number;
+  }>;
+
+  // Video-by-video results (limited info for UI)
+  videoAnalyses: Array<{
+    videoId: string;
+    title: string;
+    publishedAt: string;
+    viewCount: number;
+    hookStrength?: number;
+    sentimentScore?: number;
+    topRecommendation?: string;
+  }>;
+
+  // Next actions
+  topChannelRecommendations: Array<{
+    priority: number;
+    category: 'content' | 'audience' | 'growth' | 'optimization';
+    recommendation: string;
+    implementation: string;
+    expectedImpact: string;
+  }>;
+
+  nextVideoIdeas: Array<{
+    title: string;
+    hook: string;
+    basedOn: string;
+    predictedPerformance: 'high' | 'medium' | 'standard';
+  }>;
+}
+
+// Channel API Response Types
+export interface ChannelResponse {
+  success: boolean;
+  channel?: ChannelInfo;
+  error?: string;
+}
+
+export interface ChannelVideosResponse {
+  success: boolean;
+  videos?: ChannelVideo[];
+  totalVideos?: number;
+  error?: string;
+}
+
+export interface ChannelAnalyzeResponse {
+  success: boolean;
+  analysis?: ChannelAnalysisResult;
+  error?: string;
+}
+
+// Channel Analysis Input Types
+export interface ChannelAnalysisInput {
+  channelUrl: string;
+  maxVideos: number;
+  includeAnalytics?: boolean;
+  synthesizerModel?: string;
+}

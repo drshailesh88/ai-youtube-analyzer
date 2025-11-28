@@ -282,6 +282,146 @@ export interface SynthesizerResult {
 }
 
 // ===========================================
+// Channel-Level Agent Types (Sprint 4)
+// ===========================================
+
+export interface VideoAnalysisSummary {
+  videoId: string;
+  title: string;
+  publishedAt: string;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  hookStrength?: number;
+  hookType?: string;
+  sentimentScore?: number;
+  overallSentiment?: string;
+  topPainPoints?: string[];
+  topQuestions?: string[];
+  topRecommendation?: string;
+}
+
+export interface ChannelTrendsInput {
+  channelName: string;
+  videoSummaries: VideoAnalysisSummary[];
+  totalSubscribers: number;
+  totalViews: number;
+}
+
+export interface ChannelTrendsAgentResult {
+  contentThemes: {
+    theme: string;
+    frequency: number;
+    averagePerformance: number;
+    trend: 'rising' | 'stable' | 'declining';
+  }[];
+  postingPatterns: {
+    averagePostsPerMonth: number;
+    bestDayToPost: string;
+    bestTimeToPost: string;
+    consistency: 'consistent' | 'irregular' | 'sporadic';
+  };
+  audienceGrowth: {
+    trend: 'accelerating' | 'steady' | 'slowing';
+    recentMomentum: string;
+  };
+  hookPatterns: {
+    mostEffectiveHookTypes: string[];
+    averageHookStrength: number;
+  };
+  pacingInsights: {
+    averageWPM: number;
+    optimalVideoLength: string;
+  };
+  performanceTrend: {
+    viewsTrend: 'growing' | 'stable' | 'declining';
+    engagementTrend: 'growing' | 'stable' | 'declining';
+    topPerformers: string[];
+    underperformers: string[];
+  };
+}
+
+export interface ContentStrategyInput {
+  channelName: string;
+  videoSummaries: VideoAnalysisSummary[];
+  trends: ChannelTrendsAgentResult;
+  aggregatedPainPoints: { pain: string; frequency: number }[];
+  aggregatedQuestions: { question: string; frequency: number }[];
+}
+
+export interface ContentStrategyAgentResult {
+  strengths: {
+    strength: string;
+    evidence: string;
+    videos: string[];
+  }[];
+  weaknesses: {
+    weakness: string;
+    evidence: string;
+    fix: string;
+  }[];
+  opportunities: {
+    opportunity: string;
+    audienceDemand: string;
+    suggestedTitle: string;
+    estimatedImpact: 'high' | 'medium' | 'low';
+  }[];
+  contentGaps: {
+    topic: string;
+    audienceInterest: number;
+    competitorCoverage: string;
+  }[];
+  recommendations: {
+    priority: number;
+    recommendation: string;
+    implementation: string;
+    expectedImpact: string;
+  }[];
+}
+
+export interface ChannelSynthesizerInput {
+  channelInfo: {
+    name: string;
+    subscribers: number;
+    totalViews: number;
+    videoCount: number;
+  };
+  videoSummaries: VideoAnalysisSummary[];
+  trends: ChannelTrendsAgentResult;
+  contentStrategy: ContentStrategyAgentResult;
+  aggregatedSentiment: {
+    overall: string;
+    averageScore: number;
+  };
+}
+
+export interface ChannelSynthesizerResult {
+  executiveSummary: string;
+  channelScore: number; // 1-100
+  topStrengths: string[];
+  criticalIssues: string[];
+  topChannelRecommendations: {
+    priority: number;
+    category: 'content' | 'audience' | 'growth' | 'optimization';
+    recommendation: string;
+    implementation: string;
+    expectedImpact: string;
+  }[];
+  nextVideoIdeas: {
+    title: string;
+    hook: string;
+    basedOn: string;
+    predictedPerformance: 'high' | 'medium' | 'standard';
+  }[];
+  contentCalendar?: {
+    week: number;
+    topic: string;
+    format: string;
+    rationale: string;
+  }[];
+}
+
+// ===========================================
 // Orchestrator Types
 // ===========================================
 
@@ -306,6 +446,32 @@ export interface OrchestratorResult {
     traffic?: AgentResult<TrafficAnalysisResult>;
   };
   synthesis?: AgentResult<SynthesizerResult>;
+  totalExecutionTimeMs: number;
+  errors: string[];
+}
+
+// ===========================================
+// Channel Orchestrator Types (Sprint 4)
+// ===========================================
+
+export interface ChannelOrchestratorInput {
+  channelUrl: string;
+  maxVideos: number;
+  includeAnalytics?: boolean;
+  synthesizerModel?: string;
+}
+
+export interface ChannelOrchestratorResult {
+  success: boolean;
+  channelId: string;
+  channelName: string;
+  videosAnalyzed: number;
+  videoResults: VideoAnalysisSummary[];
+  agentResults: {
+    channelTrends?: AgentResult<ChannelTrendsAgentResult>;
+    contentStrategy?: AgentResult<ContentStrategyAgentResult>;
+  };
+  synthesis?: AgentResult<ChannelSynthesizerResult>;
   totalExecutionTimeMs: number;
   errors: string[];
 }

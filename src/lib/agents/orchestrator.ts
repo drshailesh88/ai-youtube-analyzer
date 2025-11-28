@@ -22,6 +22,13 @@ import {
   TrafficAnalysisResult,
   SynthesizerResult,
   SynthesizerInput,
+  // Channel-level types (Sprint 4)
+  VideoAnalysisSummary,
+  ChannelTrendsAgentResult,
+  ContentStrategyAgentResult,
+  ChannelSynthesizerResult,
+  ChannelSynthesizerInput,
+  ChannelOrchestratorResult,
 } from './types';
 
 // Import individual agents (to be implemented)
@@ -763,4 +770,551 @@ export function getAgentConfigSummary(): {
     model: config.model,
     provider: config.provider,
   }));
+}
+
+// ===========================================
+// Channel-Level Analysis (Sprint 4)
+// ===========================================
+
+/**
+ * Build prompt for channel trends agent
+ */
+function buildChannelTrendsPrompt(
+  channelName: string,
+  videoSummaries: VideoAnalysisSummary[],
+  totalSubscribers: number,
+  totalViews: number
+): string {
+  const videoData = videoSummaries
+    .slice(0, 15)
+    .map((v, i) => `[${i + 1}] "${v.title}" - Views: ${v.viewCount.toLocaleString()}, Likes: ${v.likeCount.toLocaleString()}, Hook: ${v.hookType || 'N/A'} (${v.hookStrength || 'N/A'}/10), Sentiment: ${v.overallSentiment || 'N/A'}`)
+    .join('\n');
+
+  return `You are an expert YouTube channel analyst identifying trends across multiple videos.
+
+CHANNEL: ${channelName}
+SUBSCRIBERS: ${totalSubscribers.toLocaleString()}
+TOTAL VIEWS: ${totalViews.toLocaleString()}
+VIDEOS ANALYZED: ${videoSummaries.length}
+
+VIDEO SUMMARIES:
+${videoData}
+
+Analyze the patterns across these videos and return ONLY a valid JSON object:
+{
+  "contentThemes": [
+    {
+      "theme": "theme name",
+      "frequency": number of videos covering this,
+      "averagePerformance": average views relative to channel average (1-10),
+      "trend": "rising|stable|declining"
+    }
+  ],
+  "postingPatterns": {
+    "averagePostsPerMonth": number,
+    "bestDayToPost": "day of week based on performance",
+    "bestTimeToPost": "optimal posting time",
+    "consistency": "consistent|irregular|sporadic"
+  },
+  "audienceGrowth": {
+    "trend": "accelerating|steady|slowing",
+    "recentMomentum": "description of recent trajectory"
+  },
+  "hookPatterns": {
+    "mostEffectiveHookTypes": ["hook type 1", "hook type 2"],
+    "averageHookStrength": number (1-10)
+  },
+  "pacingInsights": {
+    "averageWPM": estimated number,
+    "optimalVideoLength": "recommended length based on performance"
+  },
+  "performanceTrend": {
+    "viewsTrend": "growing|stable|declining",
+    "engagementTrend": "growing|stable|declining",
+    "topPerformers": ["video title 1", "video title 2"],
+    "underperformers": ["video title 1"]
+  }
+}`;
+}
+
+/**
+ * Build prompt for content strategy agent
+ */
+function buildContentStrategyPrompt(
+  channelName: string,
+  videoSummaries: VideoAnalysisSummary[],
+  trends: ChannelTrendsAgentResult,
+  aggregatedPainPoints: { pain: string; frequency: number }[],
+  aggregatedQuestions: { question: string; frequency: number }[]
+): string {
+  const topPainPoints = aggregatedPainPoints
+    .slice(0, 10)
+    .map((p) => `- ${p.pain} (mentioned ${p.frequency}x)`)
+    .join('\n');
+
+  const topQuestions = aggregatedQuestions
+    .slice(0, 10)
+    .map((q) => `- ${q.question} (asked ${q.frequency}x)`)
+    .join('\n');
+
+  return `You are an elite YouTube content strategist developing actionable strategy from channel analysis.
+
+CHANNEL: ${channelName}
+VIDEOS ANALYZED: ${videoSummaries.length}
+
+CHANNEL TRENDS SUMMARY:
+${JSON.stringify(trends, null, 2)}
+
+TOP AUDIENCE PAIN POINTS:
+${topPainPoints || 'No pain points identified'}
+
+TOP AUDIENCE QUESTIONS:
+${topQuestions || 'No questions identified'}
+
+Based on this data, create a content strategy. Return ONLY a valid JSON object:
+{
+  "strengths": [
+    {
+      "strength": "what the channel does well",
+      "evidence": "data supporting this",
+      "videos": ["example video titles"]
+    }
+  ],
+  "weaknesses": [
+    {
+      "weakness": "area needing improvement",
+      "evidence": "data supporting this",
+      "fix": "actionable fix"
+    }
+  ],
+  "opportunities": [
+    {
+      "opportunity": "untapped content opportunity",
+      "audienceDemand": "evidence of demand",
+      "suggestedTitle": "example video title",
+      "estimatedImpact": "high|medium|low"
+    }
+  ],
+  "contentGaps": [
+    {
+      "topic": "topic not adequately covered",
+      "audienceInterest": 1-10,
+      "competitorCoverage": "how competitors handle this"
+    }
+  ],
+  "recommendations": [
+    {
+      "priority": 1,
+      "recommendation": "specific action",
+      "implementation": "how to implement",
+      "expectedImpact": "expected outcome"
+    }
+  ]
+}`;
+}
+
+/**
+ * Build prompt for channel synthesizer agent
+ */
+function buildChannelSynthesizerPrompt(input: ChannelSynthesizerInput): string {
+  return `You are an elite YouTube channel strategist synthesizing comprehensive channel analysis.
+
+CHANNEL: ${input.channelInfo.name}
+SUBSCRIBERS: ${input.channelInfo.subscribers.toLocaleString()}
+TOTAL VIEWS: ${input.channelInfo.totalViews.toLocaleString()}
+VIDEOS ANALYZED: ${input.videoSummaries.length}
+
+CHANNEL TRENDS:
+${JSON.stringify(input.trends, null, 2)}
+
+CONTENT STRATEGY:
+${JSON.stringify(input.contentStrategy, null, 2)}
+
+AGGREGATED SENTIMENT:
+- Overall: ${input.aggregatedSentiment.overall}
+- Average Score: ${input.aggregatedSentiment.averageScore}/10
+
+Synthesize this into a complete channel analysis. Return ONLY a valid JSON object:
+{
+  "executiveSummary": "2-3 sentence summary of channel performance and trajectory",
+  "channelScore": 1-100,
+  "topStrengths": ["strength 1", "strength 2", "strength 3"],
+  "criticalIssues": ["issue 1", "issue 2"],
+  "topChannelRecommendations": [
+    {
+      "priority": 1,
+      "category": "content|audience|growth|optimization",
+      "recommendation": "specific recommendation",
+      "implementation": "how to implement",
+      "expectedImpact": "expected outcome"
+    }
+  ],
+  "nextVideoIdeas": [
+    {
+      "title": "suggested video title",
+      "hook": "suggested hook approach",
+      "basedOn": "what data this is based on",
+      "predictedPerformance": "high|medium|standard"
+    }
+  ],
+  "contentCalendar": [
+    {
+      "week": 1,
+      "topic": "video topic",
+      "format": "video format",
+      "rationale": "why this topic now"
+    }
+  ]
+}`;
+}
+
+/**
+ * Run analysis on a single video and return summary
+ * (Lightweight version for batch processing)
+ */
+export async function runLightweightVideoAnalysis(
+  input: {
+    videoId: string;
+    videoTitle: string;
+    views: number;
+    likes: number;
+    commentCount: number;
+    publishedAt: string;
+    duration: string;
+    transcript?: string;
+    comments: { text: string; likes: number }[];
+  },
+  onProgress?: ProgressCallback
+): Promise<VideoAnalysisSummary> {
+  const summary: VideoAnalysisSummary = {
+    videoId: input.videoId,
+    title: input.videoTitle,
+    publishedAt: input.publishedAt,
+    viewCount: input.views,
+    likeCount: input.likes,
+    commentCount: input.commentCount,
+  };
+
+  // Run hook and sentiment agents in parallel (lightweight)
+  const agentPromises: Promise<void>[] = [];
+
+  if (input.transcript) {
+    const first2MinTranscript = input.transcript.slice(0, 3000);
+    agentPromises.push(
+      runAgent<HookAnalysisResult>(
+        'hook',
+        buildHookPrompt(first2MinTranscript, input.videoTitle),
+        onProgress
+      ).then((result) => {
+        if (result.success && result.data) {
+          summary.hookStrength = result.data.hookStrength;
+          summary.hookType = result.data.hookType;
+        }
+      })
+    );
+  }
+
+  if (input.comments.length > 0) {
+    // Sentiment only for lightweight analysis
+    agentPromises.push(
+      runAgent<SentimentAnalysisResult>(
+        'sentiment',
+        buildSentimentPrompt(input.comments.slice(0, 50), input.videoTitle),
+        onProgress
+      ).then((result) => {
+        if (result.success && result.data) {
+          summary.sentimentScore = result.data.sentimentBreakdown.positive / 10;
+          summary.overallSentiment = result.data.overallSentiment;
+        }
+      })
+    );
+
+    // Pain points for aggregation
+    agentPromises.push(
+      runAgent<PainPointsResult>(
+        'painPoints',
+        buildPainPointsPrompt(input.comments.slice(0, 50), input.videoTitle),
+        onProgress
+      ).then((result) => {
+        if (result.success && result.data) {
+          summary.topPainPoints = result.data.topFrustrations?.slice(0, 3);
+        }
+      })
+    );
+
+    // Questions for aggregation
+    agentPromises.push(
+      runAgent<QuestionsAnalysisResult>(
+        'questions',
+        buildQuestionsPrompt(input.comments.slice(0, 50), input.videoTitle),
+        onProgress
+      ).then((result) => {
+        if (result.success && result.data) {
+          summary.topQuestions = result.data.topQuestions?.slice(0, 3);
+        }
+      })
+    );
+  }
+
+  await Promise.allSettled(agentPromises);
+
+  return summary;
+}
+
+/**
+ * Aggregate pain points across all video summaries
+ */
+function aggregatePainPoints(videoSummaries: VideoAnalysisSummary[]): { pain: string; frequency: number }[] {
+  const painMap = new Map<string, number>();
+
+  for (const video of videoSummaries) {
+    if (video.topPainPoints) {
+      for (const pain of video.topPainPoints) {
+        painMap.set(pain, (painMap.get(pain) || 0) + 1);
+      }
+    }
+  }
+
+  return Array.from(painMap.entries())
+    .map(([pain, frequency]) => ({ pain, frequency }))
+    .sort((a, b) => b.frequency - a.frequency);
+}
+
+/**
+ * Aggregate questions across all video summaries
+ */
+function aggregateQuestions(videoSummaries: VideoAnalysisSummary[]): { question: string; frequency: number }[] {
+  const questionMap = new Map<string, number>();
+
+  for (const video of videoSummaries) {
+    if (video.topQuestions) {
+      for (const question of video.topQuestions) {
+        questionMap.set(question, (questionMap.get(question) || 0) + 1);
+      }
+    }
+  }
+
+  return Array.from(questionMap.entries())
+    .map(([question, frequency]) => ({ question, frequency }))
+    .sort((a, b) => b.frequency - a.frequency);
+}
+
+/**
+ * Calculate aggregated sentiment from video summaries
+ */
+function calculateAggregatedSentiment(videoSummaries: VideoAnalysisSummary[]): { overall: string; averageScore: number } {
+  const sentimentCounts = { positive: 0, negative: 0, neutral: 0, mixed: 0 };
+  let totalScore = 0;
+  let scoreCount = 0;
+
+  for (const video of videoSummaries) {
+    if (video.overallSentiment) {
+      sentimentCounts[video.overallSentiment as keyof typeof sentimentCounts]++;
+    }
+    if (video.sentimentScore !== undefined) {
+      totalScore += video.sentimentScore;
+      scoreCount++;
+    }
+  }
+
+  // Determine overall sentiment
+  const maxCount = Math.max(...Object.values(sentimentCounts));
+  let overall = 'neutral';
+  for (const [sentiment, count] of Object.entries(sentimentCounts)) {
+    if (count === maxCount) {
+      overall = sentiment;
+      break;
+    }
+  }
+
+  return {
+    overall,
+    averageScore: scoreCount > 0 ? totalScore / scoreCount : 5,
+  };
+}
+
+/**
+ * Main channel analysis orchestrator
+ * Analyzes multiple videos and synthesizes channel-level insights
+ */
+export async function runChannelAnalysis(
+  input: {
+    channelId: string;
+    channelName: string;
+    subscriberCount: number;
+    totalViews: number;
+    videos: {
+      videoId: string;
+      title: string;
+      publishedAt: string;
+      viewCount: number;
+      likeCount: number;
+      commentCount: number;
+      duration: string;
+    }[];
+    // Function to fetch video data (transcript + comments)
+    fetchVideoData: (videoId: string) => Promise<{
+      transcript?: string;
+      comments: { text: string; likes: number }[];
+    }>;
+    synthesizerModel?: string;
+  },
+  onProgress?: ProgressCallback
+): Promise<ChannelOrchestratorResult> {
+  const startTime = Date.now();
+  const errors: string[] = [];
+
+  console.log(`Starting channel analysis for ${input.channelName} with ${input.videos.length} videos`);
+
+  // Step 1: Analyze each video (lightweight analysis)
+  const videoSummaries: VideoAnalysisSummary[] = [];
+
+  for (let i = 0; i < input.videos.length; i++) {
+    const video = input.videos[i];
+
+    onProgress?.({
+      agentType: 'hook', // Using hook as placeholder for video analysis progress
+      status: 'running',
+      progress: Math.round((i / input.videos.length) * 50),
+      message: `Analyzing video ${i + 1}/${input.videos.length}: ${video.title.slice(0, 30)}...`,
+    });
+
+    try {
+      const videoData = await input.fetchVideoData(video.videoId);
+
+      const summary = await runLightweightVideoAnalysis({
+        videoId: video.videoId,
+        videoTitle: video.title,
+        views: video.viewCount,
+        likes: video.likeCount,
+        commentCount: video.commentCount,
+        publishedAt: video.publishedAt,
+        duration: video.duration,
+        transcript: videoData.transcript,
+        comments: videoData.comments,
+      });
+
+      videoSummaries.push(summary);
+    } catch (error) {
+      console.error(`Error analyzing video ${video.videoId}:`, error);
+      errors.push(`Video ${video.title}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+
+      // Still add basic summary
+      videoSummaries.push({
+        videoId: video.videoId,
+        title: video.title,
+        publishedAt: video.publishedAt,
+        viewCount: video.viewCount,
+        likeCount: video.likeCount,
+        commentCount: video.commentCount,
+      });
+    }
+  }
+
+  console.log(`Completed analysis of ${videoSummaries.length} videos`);
+
+  // Step 2: Run channel-level agents
+  const agentResults: ChannelOrchestratorResult['agentResults'] = {};
+
+  // Channel trends agent
+  onProgress?.({
+    agentType: 'channelTrends',
+    status: 'running',
+    progress: 60,
+    message: 'Analyzing channel trends...',
+  });
+
+  const trendsResult = await runAgent<ChannelTrendsAgentResult>(
+    'channelTrends',
+    buildChannelTrendsPrompt(
+      input.channelName,
+      videoSummaries,
+      input.subscriberCount,
+      input.totalViews
+    ),
+    onProgress
+  );
+  agentResults.channelTrends = trendsResult;
+  if (!trendsResult.success) errors.push(`ChannelTrends: ${trendsResult.error}`);
+
+  // Content strategy agent (depends on trends)
+  if (trendsResult.success && trendsResult.data) {
+    onProgress?.({
+      agentType: 'contentStrategy',
+      status: 'running',
+      progress: 75,
+      message: 'Developing content strategy...',
+    });
+
+    const aggregatedPainPoints = aggregatePainPoints(videoSummaries);
+    const aggregatedQuestions = aggregateQuestions(videoSummaries);
+
+    const strategyResult = await runAgent<ContentStrategyAgentResult>(
+      'contentStrategy',
+      buildContentStrategyPrompt(
+        input.channelName,
+        videoSummaries,
+        trendsResult.data,
+        aggregatedPainPoints,
+        aggregatedQuestions
+      ),
+      onProgress
+    );
+    agentResults.contentStrategy = strategyResult;
+    if (!strategyResult.success) errors.push(`ContentStrategy: ${strategyResult.error}`);
+  }
+
+  // Step 3: Channel synthesizer
+  onProgress?.({
+    agentType: 'channelSynthesizer',
+    status: 'running',
+    progress: 90,
+    message: 'Synthesizing channel analysis...',
+  });
+
+  let synthesisResult: AgentResult<ChannelSynthesizerResult> | undefined;
+
+  if (agentResults.channelTrends?.data && agentResults.contentStrategy?.data) {
+    const aggregatedSentiment = calculateAggregatedSentiment(videoSummaries);
+
+    const synthesizerInput: ChannelSynthesizerInput = {
+      channelInfo: {
+        name: input.channelName,
+        subscribers: input.subscriberCount,
+        totalViews: input.totalViews,
+        videoCount: input.videos.length,
+      },
+      videoSummaries,
+      trends: agentResults.channelTrends.data,
+      contentStrategy: agentResults.contentStrategy.data,
+      aggregatedSentiment,
+    };
+
+    synthesisResult = await runAgent<ChannelSynthesizerResult>(
+      'channelSynthesizer',
+      buildChannelSynthesizerPrompt(synthesizerInput),
+      onProgress
+    );
+
+    if (!synthesisResult.success) errors.push(`ChannelSynthesizer: ${synthesisResult.error}`);
+  }
+
+  onProgress?.({
+    agentType: 'channelSynthesizer',
+    status: 'completed',
+    progress: 100,
+    message: 'Channel analysis complete!',
+  });
+
+  return {
+    success: errors.length === 0,
+    channelId: input.channelId,
+    channelName: input.channelName,
+    videosAnalyzed: videoSummaries.length,
+    videoResults: videoSummaries,
+    agentResults,
+    synthesis: synthesisResult,
+    totalExecutionTimeMs: Date.now() - startTime,
+    errors,
+  };
 }

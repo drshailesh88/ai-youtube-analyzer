@@ -1,20 +1,26 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { ScrapedData, DeepAnalysisResult, AnalysisProgress, AIModel, AI_MODELS } from '@/lib/types';
-import { extractVideoId, formatDuration } from '@/lib/utils';
+import { ScrapedData, DeepAnalysisResult, AnalysisProgress, AIModel, AI_MODELS, ChannelInfo, ChannelAnalysisResult } from '@/lib/types';
+import { extractVideoId, extractChannelIdentifier, formatDuration } from '@/lib/utils';
 import { LoadingState } from '@/components/LoadingState';
 import { ResultsDisplay } from '@/components/ResultsDisplay';
+import { ChannelResults } from '@/components/ChannelResults';
 import { HistoryPanel } from '@/components/HistoryPanel';
-import { Youtube, Search, Sparkles, ChevronDown, FileText, MessageSquare, Brain, Zap, BarChart3, Link2, Unlink } from 'lucide-react';
+import { Youtube, Search, Sparkles, ChevronDown, FileText, MessageSquare, Brain, Zap, BarChart3, Link2, Unlink, Users, Video } from 'lucide-react';
+
+type AnalysisMode = 'video' | 'channel';
 
 export default function Home() {
+  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('video');
   const [url, setUrl] = useState('');
   const [selectedModel, setSelectedModel] = useState<AIModel>('x-ai/grok-4.1-fast:free');
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [progress, setProgress] = useState<AnalysisProgress>({ step: 'idle', message: '', progress: 0 });
   const [scrapedData, setScrapedData] = useState<ScrapedData | null>(null);
   const [analysis, setAnalysis] = useState<DeepAnalysisResult | null>(null);
+  const [channelInfo, setChannelInfo] = useState<ChannelInfo | null>(null);
+  const [channelAnalysis, setChannelAnalysis] = useState<ChannelAnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [currentAnalysisId, setCurrentAnalysisId] = useState<string | null>(null);
@@ -235,7 +241,74 @@ export default function Home() {
   const handleReset = () => {
     setUrl(''); setProgress({ step: 'idle', message: '', progress: 0 });
     setScrapedData(null); setAnalysis(null); setError(null); setCurrentAnalysisId(null);
+    setChannelInfo(null); setChannelAnalysis(null);
   };
+
+  // Channel analysis handler
+  const handleChannelAnalyze = useCallback(async () => {
+    const identifier = extractChannelIdentifier(url);
+    if (!identifier) {
+      setError('Please enter a valid YouTube channel URL (e.g., youtube.com/@channelname or youtube.com/channel/...)');
+      return;
+    }
+
+    setError(null);
+    setChannelAnalysis(null);
+    setChannelInfo(null);
+    setCurrentAnalysisId(null);
+
+    try {
+      // Step 1: Get channel info
+      setProgress({ step: 'fetching-comments', message: 'Fetching channel information...', progress: 10 });
+      const channelResponse = await fetch('/api/channel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      const channelData = await channelResponse.json();
+      if (!channelData.success) throw new Error(channelData.error || 'Failed to fetch channel');
+
+      const channel: ChannelInfo = channelData.channel;
+      setChannelInfo(channel);
+      setProgress({ step: 'fetching-comments', message: `Found channel: ${channel.channelName}`, progress: 20 });
+
+      // Step 2: Get channel videos (10 most recent)
+      setProgress({ step: 'fetching-transcript', message: 'Fetching recent videos...', progress: 30 });
+      const videosResponse = await fetch(`/api/channel/${channel.channelId}/videos?max=10`);
+      const videosData = await videosResponse.json();
+      if (!videosData.success) throw new Error(videosData.error || 'Failed to fetch videos');
+
+      const videos = videosData.videos;
+      setProgress({ step: 'fetching-transcript', message: `Found ${videos.length} videos to analyze`, progress: 40 });
+
+      // Step 3: Analyze channel (calls the API which uses runChannelAnalysis)
+      setProgress({ step: 'analyzing', message: 'Analyzing channel (this may take 2-5 minutes)...', progress: 50 });
+
+      const analyzeResponse = await fetch('/api/channel/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelId: channel.channelId,
+          channelName: channel.channelName,
+          subscriberCount: channel.subscriberCount,
+          totalViews: channel.viewCount,
+          videos: videos,
+          synthesizerModel: selectedModel
+        })
+      });
+
+      const analyzeData = await analyzeResponse.json();
+      if (!analyzeData.success) throw new Error(analyzeData.error || 'Channel analysis failed');
+
+      setChannelAnalysis(analyzeData.analysis);
+      setProgress({ step: 'complete', message: 'Channel analysis complete!', progress: 100 });
+
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'An unexpected error occurred';
+      setError(message);
+      setProgress({ step: 'error', message, progress: 0 });
+    }
+  }, [url, selectedModel]);
 
   const isLoading = ['fetching-comments', 'fetching-transcript', 'analyzing'].includes(progress.step) || loadingHistory;
 
@@ -286,14 +359,59 @@ export default function Home() {
 
             <div className="glass-card p-6">
               <div className="space-y-4">
+                {/* Mode Toggle */}
+                <div className="flex items-center justify-center gap-2 p-1 rounded-xl bg-slate-800/50 border border-slate-700">
+                  <button
+                    onClick={() => setAnalysisMode('video')}
+                    className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                      analysisMode === 'video'
+                        ? 'bg-sky-500 text-white'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-700/50'
+                    }`}
+                  >
+                    <Video className="w-4 h-4" />
+                    Single Video
+                  </button>
+                  <button
+                    onClick={() => setAnalysisMode('channel')}
+                    className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                      analysisMode === 'channel'
+                        ? 'bg-violet-500 text-white'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-700/50'
+                    }`}
+                  >
+                    <Users className="w-4 h-4" />
+                    Full Channel
+                  </button>
+                </div>
+
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-2">YouTube Video URL</label>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    {analysisMode === 'video' ? 'YouTube Video URL' : 'YouTube Channel URL'}
+                  </label>
                   <div className="relative">
-                    <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://youtube.com/watch?v=..."
+                    <input
+                      type="url"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder={analysisMode === 'video'
+                        ? 'https://youtube.com/watch?v=...'
+                        : 'https://youtube.com/@channelname or /channel/...'
+                      }
                       className="w-full px-4 py-3 pl-12 rounded-xl bg-slate-800/50 border border-slate-700 text-white placeholder-slate-500 focus:border-sky-500 transition-colors"
-                      disabled={isLoading} />
-                    <Youtube className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                      disabled={isLoading}
+                    />
+                    {analysisMode === 'video' ? (
+                      <Youtube className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                    ) : (
+                      <Users className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                    )}
                   </div>
+                  {analysisMode === 'channel' && (
+                    <p className="text-xs text-slate-500 mt-2">
+                      Analyzes 10 most recent videos to identify channel trends and content strategy opportunities.
+                    </p>
+                  )}
                 </div>
 
                 {/* YouTube Analytics Connection */}
@@ -386,9 +504,17 @@ export default function Home() {
 
                 {error && <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">{error}</div>}
 
-                <button onClick={handleAnalyze} disabled={!url || isLoading}
-                  className="w-full btn-primary py-4 rounded-xl font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
-                  <Search className="w-5 h-5" />Analyze Video
+                <button
+                  onClick={analysisMode === 'video' ? handleAnalyze : handleChannelAnalyze}
+                  disabled={!url || isLoading}
+                  className={`w-full py-4 rounded-xl font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all ${
+                    analysisMode === 'video'
+                      ? 'bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500'
+                      : 'bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500'
+                  }`}
+                >
+                  <Search className="w-5 h-5" />
+                  {analysisMode === 'video' ? 'Analyze Video' : 'Analyze Channel'}
                 </button>
               </div>
             </div>
@@ -407,6 +533,9 @@ export default function Home() {
             viewCount: scrapedData.viewCount, likeCount: scrapedData.likeCount,
             commentCount: scrapedData.commentCount, duration: formatDuration(scrapedData.duration)
           }} />
+        )}
+        {channelAnalysis && (
+          <ChannelResults analysis={channelAnalysis} />
         )}
       </div>
 
