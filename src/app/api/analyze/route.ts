@@ -309,10 +309,16 @@ export async function POST(request: NextRequest) {
       data,
       model = 'x-ai/grok-4.1-fast:free',
       includeAnalytics = false,
+      analyticsData,
     }: {
       data: ScrapedData;
       model?: AIModel;
       includeAnalytics?: boolean;
+      analyticsData?: {
+        retention?: { timestamp: number; retention: number }[];
+        trafficSources?: { source: string; views: number; percentage: number }[];
+        demographics?: { ageGroup: string; gender: string; percentage: number }[];
+      };
     } = await request.json();
 
     if (!data) {
@@ -347,6 +353,7 @@ export async function POST(request: NextRequest) {
         transcriptSections,
         comments,
         includeAnalytics,
+        analyticsData,
         synthesizerModel: model,
       },
       undefined

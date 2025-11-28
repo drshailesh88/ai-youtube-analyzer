@@ -33,27 +33,32 @@ The original app (`youtube-deep-analyzer`) had critical issues:
 
 ---
 
-## 2. CURRENT STATE (Start of Sprint 3)
+## 2. CURRENT STATE (Sprint 3 In Progress)
 
 ### Git History
 ```
+[pending commit] Sprint 3: YouTube Analytics & OAuth implementation
 ea63180 feat: Sprint 2 complete - Agent Pipeline & UI Integration
 c51605b feat: Sprint 1 complete - Foundation & Agent Architecture
 ```
 
 ### What's Working NOW
-1. **6 Agents Running in Parallel**: hook, pacing, structure, sentiment, painPoints, questions
+1. **8 Agents Running in Parallel**: hook, pacing, structure, sentiment, painPoints, questions + retention, traffic (when Analytics connected)
 2. **AgentStatus.tsx**: Visual component showing agent pipeline during analysis
 3. **Model Selector**: User can pick synthesizer model (free/paid dropdown)
 4. **LoadingState Integration**: Shows agent grid when analyzing
 5. **Clean API Route**: Legacy code removed, only orchestrator-based flow
-6. **Build Passing**: `npm run build` completes successfully
+6. **YouTube OAuth Flow**: `/api/auth/youtube/*` routes implemented
+7. **Analytics Data Fetchers**: `/api/analytics/retention/[videoId]` and `/api/analytics/traffic/[videoId]`
+8. **Connect Analytics UI**: Button in main form to connect/disconnect YouTube Analytics
+9. **Token Management**: Firebase stores refresh_token, auto-refresh on expiry
+10. **Build Passing**: `npm run build` completes successfully
 
 ### What's NOT Done Yet
-1. **Analytics Agents**: retention & traffic (require YouTube Analytics API)
-2. **YouTube OAuth**: No auth flow implemented yet
-3. **Real-Time Agent Progress**: Current UI shows static grid (no server→client streaming)
-4. **Channel-Level Analysis**: Single video only
+1. **Real-Time Agent Progress**: Current UI shows static grid (no server→client streaming)
+2. **Channel-Level Analysis**: Single video only
+3. **Retention Chart Visualization**: Data available, chart component not built
+4. **Traffic Sources Component**: Data available, visualization not built
 
 ---
 
@@ -83,9 +88,9 @@ Input: Video URL
    │  ├── Pain Points Agent (GLM 4.5) ✅       │
    │  └── Questions Agent (GPT-OSS) ✅         │
    │                                           │
-   │  ANALYTICS AGENTS (Sprint 3 - OAuth)      │
-   │  ├── Retention Agent (Grok 4.1) ⏳        │
-   │  └── Traffic Agent (GLM 4.5) ⏳           │
+   │  ANALYTICS AGENTS (OAuth required)         │
+   │  ├── Retention Agent (Grok 4.1) ✅        │
+   │  └── Traffic Agent (GLM 4.5) ✅           │
    │                                           │
    └───────────────────────────────────────────┘
                        │
@@ -251,11 +256,15 @@ Analysis includes retention/traffic agents
     │       ├── transcript/  # 3-tier transcript fetch
     │       ├── analyze/     # Orchestrator-based (cleaned up Sprint 2)
     │       ├── history/     # Firebase CRUD
-    │       ├── auth/        # ⏳ Sprint 3: OAuth routes
-    │       │   └── youtube/ # ⏳ Google OAuth for Analytics
-    │       └── analytics/   # ⏳ Sprint 3: Analytics fetchers
-    │           ├── retention/
-    │           └── traffic/
+    │       ├── auth/        # ✅ Sprint 3: OAuth routes
+    │       │   └── youtube/ # Google OAuth for Analytics
+    │       │       ├── route.ts      # OAuth initiation
+    │       │       ├── callback/     # OAuth callback handler
+    │       │       ├── status/       # Check connection status
+    │       │       └── disconnect/   # Remove stored tokens
+    │       └── analytics/   # ✅ Sprint 3: Analytics fetchers
+    │           ├── retention/[videoId]/ # Audience retention data
+    │           └── traffic/[videoId]/   # Traffic sources data
     ├── components/
     │   ├── AgentStatus.tsx  # NEW Sprint 2: Agent pipeline visualization
     │   ├── HistoryPanel.tsx # ChatGPT-style sidebar
@@ -301,20 +310,25 @@ Analysis includes retention/traffic agents
 - [x] Type fixes (hook type mapping, KnowledgeGap array)
 - [x] Build verified
 
-### Sprint 3: YouTube Analytics & OAuth (NEXT)
-- [ ] Set up Google OAuth for channel owner
-- [ ] Create `/api/auth/youtube` flow
-- [ ] Create `/api/auth/youtube/callback` handler
-- [ ] Store refresh_token in Firebase
-- [ ] Create `/api/analytics/retention/[videoId]` endpoint
-- [ ] Create `/api/analytics/traffic/[videoId]` endpoint
-- [ ] Implement retention agent (buildRetentionPrompt)
-- [ ] Implement traffic agent (buildTrafficPrompt)
-- [ ] Wire analytics agents into orchestrator
-- [ ] Add "Connect Analytics" button to UI
-- [ ] Add retention chart visualization
-- [ ] Add traffic sources component
-- [ ] Test end-to-end with real channel
+### Sprint 3: YouTube Analytics & OAuth (IN PROGRESS)
+- [x] Set up Google OAuth for channel owner
+- [x] Create `/api/auth/youtube` flow (initiation + redirect)
+- [x] Create `/api/auth/youtube/callback` handler
+- [x] Store refresh_token in Firebase (`youtube_tokens` collection)
+- [x] Create `/api/analytics/retention/[videoId]` endpoint
+- [x] Create `/api/analytics/traffic/[videoId]` endpoint
+- [x] Implement retention agent (buildRetentionPrompt)
+- [x] Implement traffic agent (buildTrafficPrompt)
+- [x] Wire analytics agents into orchestrator (runAnalysis accepts analyticsData)
+- [x] Add "Connect Analytics" button to UI
+- [x] Create `/api/auth/youtube/status` endpoint
+- [x] Create `/api/auth/youtube/disconnect` endpoint
+- [x] Update page.tsx with analytics toggle
+- [x] Update analyze route to accept analytics data
+- [x] Build verified
+- [ ] Add retention chart visualization (data ready, UI component pending)
+- [ ] Add traffic sources component (data ready, UI component pending)
+- [ ] Test end-to-end with real channel (requires Google OAuth credentials)
 
 ### Sprint 4: Channel-Level Analysis
 - [ ] Channel URL input (alongside video URL)

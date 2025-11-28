@@ -386,6 +386,118 @@ Return ONLY a valid JSON object:
 }
 
 /**
+ * Build prompt for retention analysis agent
+ */
+function buildRetentionPrompt(
+  retentionData: { timestamp: number; retention: number }[],
+  transcript: string | undefined,
+  videoDuration: string,
+  videoTitle: string
+): string {
+  // Format retention data as a summary
+  const retentionSummary = retentionData
+    .filter((_, i) => i % 10 === 0) // Sample every 10th point for context
+    .map((point) => `${point.timestamp}%: ${point.retention}% retention`)
+    .join('\n');
+
+  // Find significant drop-off points (retention drops > 5%)
+  const dropOffs: string[] = [];
+  for (let i = 1; i < retentionData.length; i++) {
+    const drop = retentionData[i - 1].retention - retentionData[i].retention;
+    if (drop > 5) {
+      dropOffs.push(
+        `${retentionData[i].timestamp}%: dropped ${drop.toFixed(1)}% (from ${retentionData[i - 1].retention}% to ${retentionData[i].retention}%)`
+      );
+    }
+  }
+
+  const transcriptContext = transcript
+    ? `\nTRANSCRIPT (for context on drop-off points):\n${transcript.slice(0, 6000)}`
+    : '';
+
+  return `You are an expert at analyzing YouTube audience retention data.
+
+VIDEO TITLE: ${videoTitle}
+VIDEO DURATION: ${videoDuration}
+
+RETENTION DATA (percentage of video : retention percentage):
+${retentionSummary}
+
+SIGNIFICANT DROP-OFF POINTS:
+${dropOffs.length > 0 ? dropOffs.join('\n') : 'No major drop-offs detected'}
+${transcriptContext}
+
+Analyze the retention patterns and return ONLY a valid JSON object:
+{
+  "averageRetention": number (percentage),
+  "retentionScore": 1-10,
+  "keyDropOffPoints": [
+    {
+      "timestamp": "percentage or time string",
+      "retention": number,
+      "potentialReason": "explanation of why viewers may have left",
+      "transcriptContext": "what was happening at this point (if available)"
+    }
+  ],
+  "replayMoments": [
+    {
+      "timestamp": "where retention spikes suggest replay",
+      "reason": "why viewers might be replaying this section"
+    }
+  ],
+  "retentionStrengths": ["what keeps viewers watching"],
+  "recommendations": ["how to improve retention"]
+}`;
+}
+
+/**
+ * Build prompt for traffic analysis agent
+ */
+function buildTrafficPrompt(
+  trafficSources: { source: string; views: number; percentage: number }[],
+  demographics: { ageGroup: string; gender: string; percentage: number }[] | undefined,
+  videoTitle: string
+): string {
+  const trafficSummary = trafficSources
+    .slice(0, 15)
+    .map((source) => `${source.source}: ${source.views.toLocaleString()} views (${source.percentage}%)`)
+    .join('\n');
+
+  const demographicsSummary = demographics
+    ? demographics
+        .slice(0, 10)
+        .map((d) => `${d.ageGroup} ${d.gender}: ${d.percentage}%`)
+        .join('\n')
+    : 'Demographics data not available';
+
+  return `You are an expert at analyzing YouTube traffic sources and audience data.
+
+VIDEO TITLE: ${videoTitle}
+
+TRAFFIC SOURCES:
+${trafficSummary}
+
+AUDIENCE DEMOGRAPHICS:
+${demographicsSummary}
+
+Analyze the traffic patterns and return ONLY a valid JSON object:
+{
+  "primarySource": "main traffic source",
+  "sourceBreakdown": [
+    {
+      "source": "source name",
+      "performance": "strong|moderate|weak",
+      "insight": "what this tells us about the video's reach"
+    }
+  ],
+  "audienceProfile": "description of the typical viewer based on demographics",
+  "discoveryStrength": 1-10,
+  "seoOpportunities": ["opportunities to improve discoverability"],
+  "recommendations": ["actionable recommendations for traffic growth"]
+}`;
+}
+
+/**
  * Build prompt for synthesizer agent
  */
 function buildSynthesizerPrompt(input: SynthesizerInput): string {
@@ -451,6 +563,11 @@ export async function runAnalysis(
     transcriptSections?: { startTime: number; endTime: number; text: string }[];
     comments: { text: string; likes: number }[];
     includeAnalytics?: boolean;
+    analyticsData?: {
+      retention?: { timestamp: number; retention: number }[];
+      trafficSources?: { source: string; views: number; percentage: number }[];
+      demographics?: { ageGroup: string; gender: string; percentage: number }[];
+    };
     synthesizerModel?: string;
   },
   onProgress?: ProgressCallback
@@ -543,7 +660,45 @@ export async function runAnalysis(
     );
   }
 
-  // TODO: Add analytics agents if includeAnalytics is true
+  // Analytics agents (only if includeAnalytics is true and data is available)
+  if (input.includeAnalytics && input.analyticsData) {
+    // Retention agent
+    if (input.analyticsData.retention && input.analyticsData.retention.length > 0) {
+      agentPromises.push(
+        runAgent<RetentionAnalysisResult>(
+          'retention',
+          buildRetentionPrompt(
+            input.analyticsData.retention,
+            input.transcript,
+            input.duration,
+            input.videoTitle
+          ),
+          onProgress
+        ).then((result) => {
+          agentResults.retention = result;
+          if (!result.success) errors.push(`Retention: ${result.error}`);
+        })
+      );
+    }
+
+    // Traffic agent
+    if (input.analyticsData.trafficSources && input.analyticsData.trafficSources.length > 0) {
+      agentPromises.push(
+        runAgent<TrafficAnalysisResult>(
+          'traffic',
+          buildTrafficPrompt(
+            input.analyticsData.trafficSources,
+            input.analyticsData.demographics,
+            input.videoTitle
+          ),
+          onProgress
+        ).then((result) => {
+          agentResults.traffic = result;
+          if (!result.success) errors.push(`Traffic: ${result.error}`);
+        })
+      );
+    }
+  }
 
   // Wait for all agents to complete
   await Promise.allSettled(agentPromises);

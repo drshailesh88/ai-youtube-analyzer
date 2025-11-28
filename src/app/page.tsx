@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { ScrapedData, DeepAnalysisResult, AnalysisProgress, AIModel, AI_MODELS } from '@/lib/types';
 import { extractVideoId, formatDuration } from '@/lib/utils';
 import { LoadingState } from '@/components/LoadingState';
 import { ResultsDisplay } from '@/components/ResultsDisplay';
 import { HistoryPanel } from '@/components/HistoryPanel';
-import { Youtube, Search, Sparkles, ChevronDown, FileText, MessageSquare, Brain, Zap } from 'lucide-react';
+import { Youtube, Search, Sparkles, ChevronDown, FileText, MessageSquare, Brain, Zap, BarChart3, Link2, Unlink } from 'lucide-react';
 
 export default function Home() {
   const [url, setUrl] = useState('');
@@ -20,6 +20,56 @@ export default function Home() {
   const [currentAnalysisId, setCurrentAnalysisId] = useState<string | null>(null);
   const [hasTranscript, setHasTranscript] = useState(false);
   const [hasComments, setHasComments] = useState(false);
+  const [analyticsConnected, setAnalyticsConnected] = useState(false);
+  const [includeAnalytics, setIncludeAnalytics] = useState(false);
+
+  // Check for OAuth callback messages and analytics connection status
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authSuccess = params.get('auth_success');
+    const authError = params.get('auth_error');
+
+    if (authSuccess) {
+      setAnalyticsConnected(true);
+      setIncludeAnalytics(true);
+      // Clean up URL
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (authError) {
+      setError(`YouTube Analytics: ${authError}`);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    // Check if analytics is already connected
+    checkAnalyticsConnection();
+  }, []);
+
+  const checkAnalyticsConnection = async () => {
+    try {
+      const response = await fetch('/api/auth/youtube/status');
+      if (response.ok) {
+        const data = await response.json();
+        setAnalyticsConnected(data.connected);
+      }
+    } catch {
+      // Silently fail - not critical
+    }
+  };
+
+  const handleConnectAnalytics = () => {
+    window.location.href = '/api/auth/youtube';
+  };
+
+  const handleDisconnectAnalytics = async () => {
+    try {
+      const response = await fetch('/api/auth/youtube/disconnect', { method: 'POST' });
+      if (response.ok) {
+        setAnalyticsConnected(false);
+        setIncludeAnalytics(false);
+      }
+    } catch {
+      setError('Failed to disconnect YouTube Analytics');
+    }
+  };
 
   // Auto-save analysis to Firebase
   const saveToHistory = useCallback(async (
@@ -93,10 +143,36 @@ export default function Home() {
       }
       setScrapedData(data);
 
-      setProgress({ step: 'analyzing', message: `Analyzing with ${AI_MODELS.find(m => m.id === selectedModel)?.name || selectedModel}...`, progress: 65 });
+      // Fetch analytics data if connected and enabled
+      let analyticsData = undefined;
+      if (includeAnalytics && analyticsConnected) {
+        setProgress({ step: 'analyzing', message: 'Fetching YouTube Analytics data...', progress: 60 });
+        try {
+          const [retentionRes, trafficRes] = await Promise.all([
+            fetch(`/api/analytics/retention/${data.videoId}`),
+            fetch(`/api/analytics/traffic/${data.videoId}`)
+          ]);
+
+          const retentionData = await retentionRes.json();
+          const trafficData = await trafficRes.json();
+
+          analyticsData = {
+            retention: retentionData.success ? retentionData.data : undefined,
+            trafficSources: trafficData.success ? trafficData.trafficSources : undefined,
+            demographics: trafficData.success ? trafficData.demographics : undefined
+          };
+
+          setProgress({ step: 'analyzing', message: 'Analytics data loaded', progress: 65 });
+        } catch (analyticsError) {
+          console.warn('Failed to fetch analytics data:', analyticsError);
+          // Continue without analytics
+        }
+      }
+
+      setProgress({ step: 'analyzing', message: `Analyzing with ${AI_MODELS.find(m => m.id === selectedModel)?.name || selectedModel}...`, progress: 70 });
       const analyzeResponse = await fetch('/api/analyze', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data, model: selectedModel })
+        body: JSON.stringify({ data, model: selectedModel, includeAnalytics, analyticsData })
       });
       const analyzeData = await analyzeResponse.json();
       if (!analyzeData.success) throw new Error(analyzeData.error || 'Analysis failed');
@@ -217,6 +293,51 @@ export default function Home() {
                       className="w-full px-4 py-3 pl-12 rounded-xl bg-slate-800/50 border border-slate-700 text-white placeholder-slate-500 focus:border-sky-500 transition-colors"
                       disabled={isLoading} />
                     <Youtube className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                  </div>
+                </div>
+
+                {/* YouTube Analytics Connection */}
+                <div className="p-4 rounded-xl bg-slate-800/30 border border-slate-700/50">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${analyticsConnected ? 'bg-green-500/20' : 'bg-slate-700/50'}`}>
+                        <BarChart3 className={`w-5 h-5 ${analyticsConnected ? 'text-green-400' : 'text-slate-400'}`} />
+                      </div>
+                      <div>
+                        <div className="font-medium text-white text-sm">YouTube Analytics</div>
+                        <div className="text-xs text-slate-400">
+                          {analyticsConnected ? 'Connected - retention & traffic data available' : 'Connect to analyze retention curves & traffic sources'}
+                        </div>
+                      </div>
+                    </div>
+                    {analyticsConnected ? (
+                      <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={includeAnalytics}
+                            onChange={(e) => setIncludeAnalytics(e.target.checked)}
+                            className="w-4 h-4 rounded bg-slate-700 border-slate-600 text-sky-500 focus:ring-sky-500"
+                          />
+                          <span className="text-sm text-slate-300">Include</span>
+                        </label>
+                        <button
+                          onClick={handleDisconnectAnalytics}
+                          className="p-2 rounded-lg hover:bg-slate-700/50 text-slate-400 hover:text-red-400 transition-colors"
+                          title="Disconnect"
+                        >
+                          <Unlink className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={handleConnectAnalytics}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg bg-sky-500/20 text-sky-400 hover:bg-sky-500/30 transition-colors text-sm"
+                      >
+                        <Link2 className="w-4 h-4" />
+                        Connect
+                      </button>
+                    )}
                   </div>
                 </div>
 
