@@ -1165,3 +1165,29 @@ export interface ChannelAnalysisInput {
   includeAnalytics?: boolean;
   synthesizerModel?: string;
 }
+
+// ============================================
+// CHANNEL HISTORY TYPES (Sprint 5)
+// ============================================
+
+export interface SaveChannelHistoryRequest {
+  channelId: string;
+  channelName: string;
+  channelUrl: string;
+  modelUsed: string;
+  videosAnalyzed: number;
+  analysis: ChannelAnalysisResult;
+}
+
+export interface ChannelHistoryItem {
+  id: string;
+  channelId: string;
+  channelName: string;
+  channelUrl: string;
+  modelUsed: string;
+  videosAnalyzed: number;
+  subscriberCount: number;
+  createdAt: string;
+}
+
+export type HistoryType = 'video' | 'channel';
